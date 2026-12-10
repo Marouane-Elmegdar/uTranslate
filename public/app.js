@@ -367,6 +367,9 @@
         activeScreenshotKey = null,
         activeScreenshotIndexes = [],
         activeScreenshotPosition = 0,
+        activeContextProfileKey = null,
+        activeContextProfileIndexes = [],
+        activeContextProfilePosition = 0,
         activePluralModeDraft = false,
         importedAt = null,
         proposalCount = 0,
@@ -2280,6 +2283,8 @@
       function clearMobileDeckPresentation() {
         $("mobileDeckBar").hidden = true;
         $("list").classList.remove("mobile-deck-list");
+        $("list").querySelector(".mobile-deck-stack")?.remove();
+        $("list").style.removeProperty("--deck-depth");
         document.body.classList.remove("mobile-deck-mode");
       }
       function resetMobileDeck() {
@@ -3197,9 +3202,10 @@
            ? ""
            : `<div class="panelwrap"${targetDirAttr}><div class="label">${esc(zhUI ? "CHATGPT 翻译提案" : "CHATGPT " + tr("proposal"))}</div><div class="panel proposal edit-source"${proposalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "点击后从 ChatGPT 提案开始编辑" : "Click to edit starting from the ChatGPT proposal")}" data-act="editProposal" data-key="${esc(rowIdentity(r))}">${esc(proposalView.text)}${icuPreviewNoteHTML(proposalView, rowIdentity(r))}</div><div class="edit-hint">${esc(tr("clickProposal"))}</div>${warning}</div>`;
         const finalPanel = `<div class="panelwrap"${targetDirAttr}><div class="label">${esc((zhUI ? "最终" : "FINAL") + " " + targetName.toUpperCase() + " · " + tr("exportResult"))}</div><div class="panel edit-source"${finalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "编辑当前最终译文" : "Edit the current final translation")}" data-act="editFinal" data-key="${esc(rowIdentity(r))}">${esc(finalView.text || "") || `<span class="missing">${esc(tr("emptyTarget"))}</span>`}${icuPreviewNoteHTML(finalView, rowIdentity(r))}</div><div class="finalnote" style="margin-top:6px">${esc(decisionText)}</div></div>`;
-        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` · object: ${esc(r.object_id)}` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(s)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span>${r.clarification_needed ? `<span class="chip pending" title="A human needs to clarify the meaning or context.">${esc(tr("clarificationNeeded"))}</span>` : ""}${r.unable_to_translate ? '<span class="chip bad">Unable to translate</span>' : ""}</div></div>
+        const reasonLabel = r.issue_category || (zhUI ? "审核备注" : "Suggestion reason");
+        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(s)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span>${r.clarification_needed ? `<span class="chip pending" title="A human needs to clarify the meaning or context.">${esc(tr("clarificationNeeded"))}</span>` : ""}${r.unable_to_translate ? '<span class="chip bad">Unable to translate</span>' : ""}</div></div>
  <div class="cols ${unchangedProposal ? "cols-unchanged" : ""}">${existingPanel}${proposalPanel}${finalPanel}</div>
- ${r.reason ? `<div class="reason"><b>${esc(r.issue_category || (zhUI ? "审核备注" : "Reviewer note"))}:</b> ${esc(r.reason)}</div>` : ""}${screenshotHTML(r)}<details class="context"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
+ ${r.reason ? `<div class="reason reason-desktop"><b>${esc(reasonLabel)}:</b> ${esc(r.reason)}</div><details class="reason reason-mobile"><summary>${esc(reasonLabel)}</summary><div>${esc(r.reason)}</div></details>` : ""}${screenshotHTML(r)}<button type="button" class="context-mobile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}">${esc(zhUI ? "查看截图和上下文" : "View screenshots & context")}</button><details class="context context-desktop"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
 
 key_id: ${esc(r.key_id ?? "null")}
 namespace: ${esc(r.namespace ?? "null")}
@@ -3238,14 +3244,30 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         return card?.dataset.rowKey || card?.dataset.doubleCheckKey || "";
       }
       function decorateMobileDeckCard() {
-        const card = $("list").querySelector(".item");
+        const list = $("list");
+        const card = list.querySelector(".item");
         if (!card) return;
+        list.querySelector(".mobile-deck-stack")?.remove();
+        const layerCount = Math.max(0, mobileDeckState.identities.length - 1);
+        list.style.setProperty("--deck-depth", `${Math.min(layerCount, 19) * 2}px`);
+        if (layerCount) {
+          const layers = Array.from({ length: layerCount }, (_, index) => {
+            const depth = layerCount - index;
+            const offset = Math.min(depth, 19) * 2;
+            const scale = Math.max(0.92, 1 - Math.min(depth, 19) * 0.004);
+            return `<span style="transform:translateY(${offset}px) scale(${scale})"></span>`;
+          }).join("");
+          card.insertAdjacentHTML(
+            "beforebegin",
+            `<div class="mobile-deck-stack" aria-hidden="true">${layers}</div>`,
+          );
+        }
         card.classList.add("mobile-deck-active");
         const zh = languageConfig.toolLanguage === "zh";
         const rejectAvailable = !doubleCheckMode && currentView === "pending";
         card.insertAdjacentHTML(
           "afterbegin",
-          `<div class="mobile-swipe-handle" role="note" aria-label="${esc(zh ? "在此处滑动卡片" : "Swipe the card from this handle")}"><span></span>${esc(zh ? "从这里滑动" : "Swipe from here")}<span></span></div><div class="mobile-swipe-overlay accept">${esc(doubleCheckMode ? (zh ? "标记已检查" : "CHECKED") : zh ? "接受" : "ACCEPT")}</div><div class="mobile-swipe-overlay reject${rejectAvailable ? "" : " disabled"}">${esc(rejectAvailable ? (zh ? "拒绝" : "REJECT") : zh ? "不可用" : "NOT USED")}</div><div class="mobile-swipe-overlay unable">${esc(zh ? "无法翻译" : "UNABLE")}</div><div class="mobile-swipe-overlay skip">${esc(zh ? "暂时跳过" : "SKIP")}</div>`,
+          `<div class="mobile-swipe-overlay accept">${esc(doubleCheckMode ? (zh ? "标记已检查" : "CHECKED") : zh ? "接受" : "ACCEPT")}</div><div class="mobile-swipe-overlay reject${rejectAvailable ? "" : " disabled"}">${esc(rejectAvailable ? (zh ? "拒绝" : "REJECT") : zh ? "不可用" : "NOT USED")}</div><div class="mobile-swipe-overlay unable">${esc(zh ? "无法翻译" : "UNABLE")}</div><div class="mobile-swipe-overlay skip">${esc(zh ? "暂时跳过" : "SKIP")}</div>`,
         );
       }
       function mobileSwipeDirection(dx, dy, threshold = 0) {
@@ -3265,17 +3287,32 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           .querySelectorAll(".mobile-swipe-overlay")
           .forEach((overlay) => overlay.classList.remove("visible"));
       }
+      function throwMobileDeckCard(card, direction) {
+        if (!card) return Promise.resolve();
+        const horizontal = Math.max(window.innerWidth * 1.35, 520);
+        const vertical = Math.max(window.innerHeight * 0.9, 640);
+        const transforms = {
+          right: `translate3d(${horizontal}px, -28px, 0) rotate(24deg)`,
+          left: `translate3d(${-horizontal}px, -28px, 0) rotate(-24deg)`,
+          down: `translate3d(0, ${vertical}px, 0) rotate(8deg) scale(.94)`,
+          up: `translate3d(0, ${-vertical}px, 0) rotate(-7deg) scale(.94)`,
+        };
+        card.classList.remove("is-dragging");
+        card.classList.add("is-throwing");
+        card.style.transition =
+          "transform 320ms cubic-bezier(.22,.82,.32,1), opacity 260ms ease";
+        card.style.transform = transforms[direction] || transforms.right;
+        card.style.opacity = "0";
+        return new Promise((resolve) => window.setTimeout(resolve, 330));
+      }
       function beginMobileDeckGesture(event) {
         if (!mobileDeckEnabled() || mobileDeckGesture) return;
         const card = event.target.closest(".mobile-deck-active");
         if (!card) return;
-        const handle = event.target.closest(".mobile-swipe-handle");
         const interactive = event.target.closest(
-          "button,input,select,textarea,a,summary,details,label,[contenteditable='true'],[data-act]",
+          "button,input,select,textarea,a,summary,details,label,[contenteditable='true']",
         );
-        if (interactive && !handle) return;
-        // Touch users swipe from the handle so the long card remains normally scrollable.
-        if (event.pointerType !== "mouse" && !handle) return;
+        if (interactive) return;
         mobileDeckGesture = {
           pointerId: event.pointerId,
           card,
@@ -3320,15 +3357,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         mobileDeckGesture = null;
         const direction = mobileSwipeDirection(gesture.dx, gesture.dy, 80);
         const identity = mobileDeckCardIdentity(gesture.card);
-        resetMobileDeckCardVisual(gesture.card);
-        if (!direction || !identity) return;
-        suppressMobileDeckClickUntil = Date.now() + 450;
-        if (direction === "up") {
-          rotateMobileDeck();
+        if (!direction || !identity) {
+          resetMobileDeckCardVisual(gesture.card);
           return;
         }
+        suppressMobileDeckClickUntil = Date.now() + 450;
         if (direction === "left") {
           if (doubleCheckMode || currentView === "unchanged") {
+            resetMobileDeckCardVisual(gesture.card);
             notify(
               languageConfig.toolLanguage === "zh"
                 ? "此列表没有拒绝操作。向右确认、向上跳过或向下标记为无法翻译。"
@@ -3337,7 +3373,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             );
             return;
           }
+          await throwMobileDeckCard(gesture.card, direction);
           await act(identity, "reject");
+          return;
+        }
+        await throwMobileDeckCard(gesture.card, direction);
+        if (direction === "up") {
+          rotateMobileDeck();
           return;
         }
         if (direction === "down") {
@@ -3352,6 +3394,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               ? "acceptUnchanged"
               : "accept",
         );
+        if (gesture.card.isConnected) {
+          resetMobileDeckCardVisual(gesture.card);
+          render();
+        }
       }
       async function copyText(value) {
         if (navigator.clipboard && window.isSecureContext) {
@@ -3686,9 +3732,80 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       $("applySentenceCaseChoice").onclick = () =>
         finishSentenceCasePrompt("apply");
 
+      function renderContextProfileImage() {
+        const row = findRow(activeContextProfileKey);
+        const screenshotIndex =
+          activeContextProfileIndexes[activeContextProfilePosition];
+        const screenshot = row?.screenshots?.[screenshotIndex];
+        const gallery = $("contextProfileGallery");
+        if (!gallery || !screenshot?._previewDataUrl) {
+          if (gallery) gallery.hidden = true;
+          return;
+        }
+        gallery.hidden = false;
+        $("contextProfileImage").src = screenshot._previewDataUrl;
+        $("contextProfileImage").alt =
+          screenshot.original_text || screenshot.filename || "Entry screenshot";
+        $("contextProfileCounter").textContent =
+          `${activeContextProfilePosition + 1} / ${activeContextProfileIndexes.length}`;
+        $("previousContextProfileImage").disabled =
+          activeContextProfilePosition === 0;
+        $("nextContextProfileImage").disabled =
+          activeContextProfilePosition === activeContextProfileIndexes.length - 1;
+      }
+      function navigateContextProfileImage(offset) {
+        const next = activeContextProfilePosition + offset;
+        if (next < 0 || next >= activeContextProfileIndexes.length) return;
+        activeContextProfilePosition = next;
+        renderContextProfileImage();
+      }
+      function openContextModalForRow(row, requestedScreenshotIndex = null) {
+        if (!row) return;
+        const zh = languageConfig.toolLanguage === "zh";
+        $("contextModalTitle").textContent = zh ? "条目详情" : "Entry details";
+        $("contextProfileBioTitle").textContent = zh ? "上下文" : "Context";
+        $("contextModalText").textContent =
+          row.context_description || (zh ? "没有上下文说明。" : "No context description.");
+        $("contextModalMeta").textContent = [
+          row.key ? `${zh ? "键名" : "Key"}: ${row.key}` : "",
+          row.namespace ? `${zh ? "命名空间" : "Namespace"}: ${row.namespace}` : "",
+          row.key_id != null ? `${zh ? "键 ID" : "Key ID"}: ${row.key_id}` : "",
+          row.translation_state_raw
+            ? `${zh ? "Tolgee 状态" : "Tolgee state"}: ${row.translation_state_raw}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        activeContextProfileKey = rowIdentity(row);
+        activeContextProfileIndexes = (row.screenshots || [])
+          .map((screenshot, index) =>
+            screenshot?._previewDataUrl ? index : null,
+          )
+          .filter((index) => index != null);
+        const requestedPosition = activeContextProfileIndexes.indexOf(
+          Number(requestedScreenshotIndex),
+        );
+        activeContextProfilePosition = requestedPosition >= 0 ? requestedPosition : 0;
+        renderContextProfileImage();
+        $("closeContextModalBottom").textContent = zh ? "关闭" : "Close";
+        $("contextModal").classList.add("open");
+      }
+      function closeContextModal() {
+        $("contextModal").classList.remove("open");
+        $("contextProfileGallery").hidden = true;
+        $("contextProfileImage").removeAttribute("src");
+        activeContextProfileKey = null;
+        activeContextProfileIndexes = [];
+        activeContextProfilePosition = 0;
+      }
+
       async function act(key, action) {
         const r = findRow(key);
         if (!r) return;
+        if (action === "showContext") {
+          openContextModalForRow(r);
+          return;
+        }
         if (action === "toggleIcuView") {
           if (icuRawVisible.has(key)) icuRawVisible.delete(key);
           else icuRawVisible.add(key);
@@ -4560,6 +4677,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       ["closeScreenshot", "closeScreenshotBottom"].forEach((id) =>
         $(id).addEventListener("click", closeScreenshot),
       );
+      ["closeContextModal", "closeContextModalBottom"].forEach((id) =>
+        $(id).addEventListener("click", closeContextModal),
+      );
+      $("previousContextProfileImage").addEventListener("click", () =>
+        navigateContextProfileImage(-1),
+      );
+      $("nextContextProfileImage").addEventListener("click", () =>
+        navigateContextProfileImage(1),
+      );
+      $("contextModal").addEventListener("click", (event) => {
+        if (event.target.id === "contextModal") closeContextModal();
+      });
       $("previousScreenshot").addEventListener("click", () =>
         navigateScreenshot(-1),
       );
@@ -4570,6 +4699,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (e.target.id === "screenshotModal") closeScreenshot();
       });
       document.addEventListener("keydown", (e) => {
+        if ($("contextModal").classList.contains("open")) {
+          if (e.key === "Escape") closeContextModal();
+          if (e.key === "ArrowLeft") navigateContextProfileImage(-1);
+          if (e.key === "ArrowRight") navigateContextProfileImage(1);
+        }
         if (!$("screenshotModal").classList.contains("open")) return;
         if (e.key === "Escape") closeScreenshot();
         if (e.key === "ArrowLeft") navigateScreenshot(-1);
@@ -4620,7 +4754,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           return;
         }
         if (b.dataset.act === "showScreenshot") {
-          showScreenshot(b.dataset.key, b.dataset.shotIndex);
+          if (mobileDeckEnabled() && b.closest(".mobile-deck-active"))
+            openContextModalForRow(
+              findRow(b.dataset.key),
+              b.dataset.shotIndex,
+            );
+          else showScreenshot(b.dataset.key, b.dataset.shotIndex);
           return;
         }
         act(b.dataset.key, b.dataset.act);
@@ -6278,6 +6417,33 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (!layout) return;
         const open = layout.classList.toggle("mobile-nav-open");
         $("mobileNavToggle").setAttribute("aria-expanded", String(open));
+      });
+      function setMobileToolsOpen(open) {
+        const shell = $("appShell");
+        const toggle = $("mobileToolsToggle");
+        if (!shell || !toggle) return;
+        shell.classList.toggle("mobile-tools-open", open);
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute(
+          "aria-label",
+          open
+            ? languageConfig.toolLanguage === "zh"
+              ? "关闭项目工具"
+              : "Close project tools"
+            : languageConfig.toolLanguage === "zh"
+              ? "打开项目工具"
+              : "Open project tools",
+        );
+      }
+      $("mobileToolsToggle")?.addEventListener("click", () => {
+        setMobileToolsOpen(!$("appShell").classList.contains("mobile-tools-open"));
+      });
+      $("mobileToolsBackdrop")?.addEventListener("click", () =>
+        setMobileToolsOpen(false),
+      );
+      $("mobileToolsPanel")?.addEventListener("click", (event) => {
+        if (event.target.closest("button") && !event.target.closest(".project-menu summary"))
+          setMobileToolsOpen(false);
       });
       document.addEventListener("click", (event) => {
         const menu = $("projectMenu");

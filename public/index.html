@@ -189,7 +189,17 @@
           ></span>
           <span class="brand-text">Review Desk</span>
         </div>
-        <div class="bar-actions">
+        <button
+          type="button"
+          class="mobile-tools-toggle"
+          id="mobileToolsToggle"
+          aria-expanded="false"
+          aria-controls="mobileToolsPanel"
+          aria-label="Open project tools"
+        >
+          <span></span><span></span><span></span>
+        </button>
+        <div class="bar-actions" id="mobileToolsPanel">
           <!-- Keep daily review actions visible; maintenance actions live in the Project menu. -->
           <button id="importFilesTop" class="action-import">
             Import screenshots folder
@@ -230,6 +240,13 @@
           </button>
         </div>
       </header>
+      <button
+        type="button"
+        class="mobile-tools-backdrop"
+        id="mobileToolsBackdrop"
+        aria-label="Close project tools"
+        tabindex="-1"
+      ></button>
       <div class="layout">
         <button
           type="button"
@@ -880,6 +897,48 @@
           <button id="cancelMobileExport">Cancel</button>
           <button id="saveMobileExport">Save JSON</button>
           <button class="primary" id="shareMobileExport">Share JSON</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="modalbg"
+      id="contextModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="contextModalTitle"
+    >
+      <div class="modal context-modal">
+        <div class="modalhead">
+          <h2 id="contextModalTitle">Entry context</h2>
+          <button id="closeContextModal" aria-label="Close context">✕</button>
+        </div>
+        <div class="modalbody">
+          <div id="contextProfileGallery" class="context-profile-gallery" hidden>
+            <button
+              type="button"
+              id="previousContextProfileImage"
+              class="context-profile-nav previous"
+              aria-label="Previous screenshot"
+            >‹</button>
+            <img
+              id="contextProfileImage"
+              class="context-profile-image"
+              alt="Entry screenshot"
+            />
+            <button
+              type="button"
+              id="nextContextProfileImage"
+              class="context-profile-nav next"
+              aria-label="Next screenshot"
+            >›</button>
+            <div id="contextProfileCounter" class="context-profile-counter">1 / 1</div>
+          </div>
+          <h3 id="contextProfileBioTitle" class="context-profile-bio-title">Context</h3>
+          <div id="contextModalText" class="context-modal-text" dir="auto"></div>
+          <div id="contextModalMeta" class="context-modal-meta"></div>
+        </div>
+        <div class="modalfoot">
+          <button id="closeContextModalBottom">Close</button>
         </div>
       </div>
     </div>
