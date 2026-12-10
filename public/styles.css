@@ -1490,6 +1490,29 @@
         flex-wrap: wrap;
         align-items: center;
       }
+      .setup-legacy-import {
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid #e8edf4;
+        color: #65758e;
+      }
+      .setup-legacy-import summary {
+        width: fit-content;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 700;
+        color: #53627a;
+      }
+      .setup-legacy-import[open] summary {
+        margin-bottom: 8px;
+      }
+      .setup-legacy-import p {
+        margin-bottom: 9px;
+        font-size: 12px;
+      }
+      .setup-legacy-import button {
+        font-size: 12px;
+      }
       .setup-workflow-actions {
         display: flex;
         justify-content: flex-end;
@@ -2247,5 +2270,206 @@
       @media (max-width: 520px) {
         .setup-side-controls {
           grid-template-columns: 1fr;
+        }
+      }
+
+      /* Mobile card-deck workflow. Desktop keeps the normal paginated list. */
+      .mobile-deck-bar,
+      .mobile-swipe-handle,
+      .mobile-swipe-overlay {
+        display: none;
+      }
+      .mobile-export-filename {
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface, #fff);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 700px) {
+        .mobile-deck-bar:not([hidden]) {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+          gap: 10px 12px;
+          align-items: center;
+          margin: 10px 0 14px;
+          padding: 12px;
+          border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+          border-radius: 12px;
+          background: color-mix(in srgb, var(--surface, #fff) 88%, var(--blue) 12%);
+          box-shadow: 0 8px 22px rgba(24, 50, 85, 0.1);
+        }
+        .mobile-deck-summary {
+          display: grid;
+          gap: 2px;
+          min-width: 0;
+        }
+        .mobile-deck-summary strong {
+          color: var(--ink);
+          font-size: 15px;
+        }
+        .mobile-deck-summary span,
+        .mobile-deck-size span {
+          color: var(--muted);
+          font-size: 11px;
+          font-weight: 700;
+        }
+        .mobile-deck-size {
+          display: grid;
+          gap: 3px;
+        }
+        .mobile-deck-size select {
+          min-width: 72px;
+        }
+        .mobile-deck-legend {
+          grid-column: 1 / -1;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 5px;
+          font-size: 11px;
+          font-weight: 800;
+        }
+        .mobile-deck-legend span {
+          padding: 6px 7px;
+          border-radius: 7px;
+          text-align: center;
+        }
+        .mobile-deck-legend .accept {
+          background: #dff4e8;
+          color: #17613c;
+        }
+        .mobile-deck-legend .reject {
+          background: #fde6e3;
+          color: #9b2f27;
+        }
+        .mobile-deck-legend .reject.disabled {
+          background: #edf0f4;
+          color: #7a8594;
+        }
+        .mobile-deck-legend .unable {
+          background: #fff0d8;
+          color: #8a5310;
+        }
+        .mobile-deck-legend .skip {
+          background: #e2edff;
+          color: #285c9d;
+        }
+        #mobileNextDeck {
+          grid-column: 1 / -1;
+          width: 100%;
+        }
+        body.mobile-deck-mode .pager,
+        body.mobile-deck-mode #pageSize,
+        body.mobile-deck-mode #shownBottom,
+        body.mobile-deck-mode #prevBottom,
+        body.mobile-deck-mode #nextBottom {
+          display: none !important;
+        }
+        .mobile-deck-list {
+          min-height: 380px;
+          perspective: 1000px;
+        }
+        .mobile-deck-list .item.mobile-deck-active {
+          position: relative;
+          overflow: visible;
+          transform-origin: 50% 92%;
+          will-change: transform;
+          touch-action: pan-y;
+          box-shadow: 0 12px 30px rgba(18, 39, 70, 0.18);
+        }
+        .mobile-deck-list .item.mobile-deck-active.is-dragging {
+          z-index: 20;
+          transition: none !important;
+          cursor: grabbing;
+          user-select: none;
+        }
+        .mobile-swipe-handle {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          min-height: 32px;
+          margin: -4px -4px 10px;
+          border-radius: 8px;
+          background: color-mix(in srgb, var(--surface, #fff) 76%, var(--blue) 24%);
+          color: var(--muted);
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+          touch-action: none;
+          cursor: grab;
+        }
+        .mobile-swipe-handle span {
+          width: 24px;
+          height: 3px;
+          border-radius: 99px;
+          background: currentColor;
+          opacity: 0.45;
+        }
+        .mobile-swipe-overlay {
+          position: absolute;
+          z-index: 40;
+          display: block;
+          padding: 8px 12px;
+          border: 3px solid currentColor;
+          border-radius: 9px;
+          background: color-mix(in srgb, var(--surface, #fff) 88%, transparent);
+          font-size: 18px;
+          font-weight: 950;
+          letter-spacing: 0.06em;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.1s ease;
+        }
+        .mobile-swipe-overlay.visible {
+          opacity: 0.95;
+        }
+        .mobile-swipe-overlay.accept {
+          top: 52px;
+          left: 16px;
+          color: #218a58;
+          transform: rotate(-8deg);
+        }
+        .mobile-swipe-overlay.reject {
+          top: 52px;
+          right: 16px;
+          color: #c3443b;
+          transform: rotate(8deg);
+        }
+        .mobile-swipe-overlay.reject.disabled {
+          color: #7a8594;
+        }
+        .mobile-swipe-overlay.unable {
+          top: 58px;
+          left: 50%;
+          color: #b56b13;
+          transform: translateX(-50%);
+        }
+        .mobile-swipe-overlay.skip {
+          bottom: 24px;
+          left: 50%;
+          color: #3977bf;
+          transform: translateX(-50%);
+        }
+        .mobile-deck-complete {
+          min-height: 260px;
+          justify-content: center;
+        }
+        .mobile-export-actions {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        .mobile-export-actions #cancelMobileExport {
+          grid-column: 1 / -1;
+          order: 3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .mobile-swipe-overlay,
+        .mobile-deck-list .item.mobile-deck-active {
+          transition: none !important;
         }
       }

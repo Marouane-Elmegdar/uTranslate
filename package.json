@@ -1,0 +1,28 @@
+{
+  "name": "utranslate-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile Android, iOS, and PWA build of the uTranslate review tool",
+  "scripts": {
+    "build:bridge": "esbuild src/native-bridge.js --bundle --format=iife --platform=browser --outfile=public/native-bridge-bundle.js",
+    "cap:sync": "npm run build:bridge && cap sync",
+    "sync:android": "npm run build:bridge && cap sync android",
+    "sync:ios": "npm run build:bridge && cap sync ios",
+    "android": "npm run sync:android && cap open android",
+    "ios": "npm run sync:ios && cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/ios": "^9.0.0",
+    "esbuild": "^0.27.0"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
+  }
+}

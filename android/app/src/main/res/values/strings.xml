@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">uTranslate</string>
+    <string name="title_activity_main">uTranslate</string>
+    <string name="package_name">com.marouane.utranslate</string>
+    <string name="custom_url_scheme">com.marouane.utranslate</string>
+</resources>

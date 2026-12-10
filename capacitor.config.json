@@ -1,0 +1,8 @@
+{
+  "appId": "com.marouane.utranslate",
+  "appName": "uTranslate",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}

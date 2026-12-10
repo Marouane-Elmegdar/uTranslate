@@ -1,6 +1,14 @@
 // ULearning Translation Review Desk v39 — Arabic RTL previews with multi-rule ICU editing
       "use strict";
       const $ = (id) => document.getElementById(id);
+      const logClientError = (context, error) =>
+        console.error(`[uTranslate] ${context}`, error);
+      window.addEventListener("error", (event) =>
+        logClientError("Unhandled browser error", event.error || event.message),
+      );
+      window.addEventListener("unhandledrejection", (event) =>
+        logClientError("Unhandled promise rejection", event.reason),
+      );
       const THEME_STORAGE_KEY = "ulearning-review-theme-v2";
       const DEFAULT_THEME = "palette-3";
       const VALID_THEMES = new Set([
@@ -376,6 +384,18 @@
       }
       let doubleCheckMode = false;
       let pendingToastUndo = null;
+      const mobileDeckMedia = window.matchMedia("(max-width: 700px)");
+      let mobileDeckState = {
+        signature: "",
+        deckNumber: 1,
+        size: 10,
+        identities: [],
+        initialSize: 0,
+        complete: false,
+      };
+      let mobileDeckGesture = null;
+      let suppressMobileDeckClickUntil = 0;
+      let pendingMobileExport = null;
       let languageConfig = {
         baseCode: "zh",
         targetCode: "en",
@@ -619,16 +639,19 @@
         en: {
           setupTitle: "Prepare your review workspace",
           setupIntro:
-            "Choose the source language, target language, and interface language first. Then import your project files, load screenshots if available, and choose where progress should be saved.",
+            "Choose the source language, target language, and interface language first. Then open one review workspace, add screenshots if available, and choose where progress should be saved.",
           configTitle: "1. Choose languages",
           baseLabel: "Base / source language",
           targetLabel: "Target / translation language",
           uiLabel: "Tool interface language",
-          importTitle: "2. Import project files",
+          importTitle: "2. Open your review workspace",
           importDesc:
-            "Import the original Tolgee JSON and, if available, the proposal JSON. Screenshot images can be selected in this step.",
-          importJson: "Import JSON files",
-          restore: "Restore progress backup",
+            "Open one combined workspace JSON to start a new review or resume existing work. Screenshots are optional and can be selected separately.",
+          importJson: "Import original + proposal JSON",
+          restore: "Open review workspace",
+          legacyImportSummary: "Legacy two-file import",
+          legacyImportHelp:
+            "For older projects that still use separate original Tolgee and proposal JSON files.",
           doubleCheck: "Conduct double check",
           generateFinalPackage: "Generate final package",
           screenshotsBtn: "Import screenshots folder",
@@ -676,14 +699,14 @@
           unchangedGroup: "Unchanged proposal review",
           changedGroup: "Changed proposal review",
           attentionGroup: "Attention",
-          restoreTitle: "Restore review progress",
+          restoreTitle: "Open review workspace",
           restoreIntro:
-            "Select the progress backup JSON. You may also select the screenshots folder now so screenshot images are available immediately.",
-          restoreFile: "Progress backup JSON (required)",
+            "Select a new proposal workspace, progress backup, or final-transfer JSON. You may also select the screenshots folder now so images are available immediately.",
+          restoreFile: "Review workspace JSON (required)",
           restoreScreenshots: "Screenshots folder (optional)",
           restoreScreenshotsHelp:
             "You can continue without this folder. Screenshot metadata remains in the backup, but images will stay unavailable until loaded.",
-          continueRestore: "Continue restore",
+          continueRestore: "Open workspace",
           anyConfidence: "Any confidence",
           low: "Low (<70)",
           medium: "Medium (70–89)",
@@ -741,22 +764,25 @@
           languageHint:
             "Choose the languages before importing. These settings label the source and target correctly and determine the target language in the update export. They do not translate content.",
           restoreHint:
-            "Already reviewed this project before? Restore a progress backup instead of importing the Tolgee and proposal JSON files again. The backup includes decisions and screenshot metadata. Image files are intentionally omitted; reselect the screenshot folder to view them.",
+            "The same button accepts a new proposal workspace, a progress backup, or a final-transfer file reopened for inspection.",
           liveLanguage: "Interface",
         },
         zh: {
           setupTitle: "准备翻译审核工作区",
           setupIntro:
-            "请先选择源语言、目标语言和工具界面语言，然后导入项目文件、按需加载截图，并选择进度保存位置。",
+            "请先选择源语言、目标语言和工具界面语言，然后打开一个审核工作区、按需加载截图，并选择进度保存位置。",
           configTitle: "1. 选择语言",
           baseLabel: "基础语言 / 源语言",
           targetLabel: "目标语言 / 待翻译语言",
           uiLabel: "工具界面语言",
-          importTitle: "2. 导入项目文件",
+          importTitle: "2. 打开审核工作区",
           importDesc:
-            "导入原始 Tolgee JSON；如果有 ChatGPT 提案 JSON，也可以一并导入。此步骤也可选择截图。",
-          importJson: "导入 JSON 文件",
-          restore: "恢复审核备份",
+            "打开一个合并的工作区 JSON，可开始新的审核或继续已有进度。截图为可选项，可单独选择。",
+          importJson: "导入原始 JSON + 提案 JSON",
+          restore: "打开审核工作区",
+          legacyImportSummary: "旧版双文件导入",
+          legacyImportHelp:
+            "适用于仍使用独立原始 Tolgee JSON 和提案 JSON 的旧项目。",
           doubleCheck: "进行双重复核",
           generateFinalPackage: "生成最终包",
           screenshotsBtn: "导入截图文件夹",
@@ -804,14 +830,14 @@
           unchangedGroup: "未更改提案审核",
           changedGroup: "已更改提案审核",
           attentionGroup: "需要关注",
-          restoreTitle: "恢复审核进度",
+          restoreTitle: "打开审核工作区",
           restoreIntro:
-            "请选择进度备份 JSON。也可以同时选择截图文件夹，以便恢复后立即查看截图。",
-          restoreFile: "进度备份 JSON（必需）",
+            "请选择新的提案工作区、进度备份或最终交接 JSON。也可以同时选择截图文件夹，以便立即查看图片。",
+          restoreFile: "审核工作区 JSON（必需）",
           restoreScreenshots: "截图文件夹（可选）",
           restoreScreenshotsHelp:
             "无需选择截图文件夹也可以继续。截图元数据仍会保留，但图片在加载前不可用。",
-          continueRestore: "继续恢复",
+          continueRestore: "打开工作区",
           anyConfidence: "所有置信度",
           low: "低（<70）",
           medium: "中（70–89）",
@@ -869,7 +895,7 @@
           languageHint:
             "请在导入前选择语言。这些设置用于正确标记源文本和目标译文，并决定更新导出中的目标语言；不会自动翻译内容。",
           restoreHint:
-            "如果之前审核过此项目，可以恢复进度备份，无需重新导入 Tolgee 和提案 JSON。备份包含审核决定和截图元数据，但不包含图片文件；如需查看图片，请重新选择截图文件夹。",
+            "同一按钮可打开新的提案工作区、进度备份，或重新打开最终交接文件进行检查。",
           liveLanguage: "界面语言",
         },
       };
@@ -912,6 +938,8 @@
         text("setupImportDesc", "importDesc");
         text("setupImportJsons", "importJson");
         text("setupRestoreBackup", "restore");
+        text("setupLegacyImportSummary", "legacyImportSummary");
+        text("setupLegacyImportHelp", "legacyImportHelp");
         text("setupDoubleCheck", "doubleCheck");
         text("setupGenerateFinalPackage", "generateFinalPackage");
         text("workspaceGenerateFinalPackage", "generateFinalPackage");
@@ -1173,12 +1201,12 @@
         if (sideboxes.length) {
           if (zh) {
             sideboxes[0].innerHTML =
-              "<b>安全交接流程</b>1. 导入原始 Tolgee JSON。<br>2. 导入 ChatGPT 提案。<br>3. 逐条审核。<br>4. 导出并分享单个最终文件。<br>5. 使用“生成最终包”创建最终 JSON 和审核报告。<br><br>此 HTML 工具不会调用 AI/API，也不使用 Tolgee 凭据。";
+              "<b>安全交接流程</b>1. 打开合并的审核工作区 JSON。<br>2. 如有截图，请添加截图文件夹。<br>3. 逐条审核。<br>4. 导出并分享单个最终文件。<br>5. 使用“生成最终包”创建最终 JSON 和审核报告。<br><br>此 HTML 工具不会调用 AI/API，也不使用 Tolgee 凭据。";
             sideboxes[1].innerHTML =
               "<b>本地保存进度</b>自动保存到当前浏览器。可选文件自动保存会将 save/{项目名称}_{项目ID}.json 写在工具旁边。切换设备或清除浏览器数据前，请先下载备份。";
           } else {
             sideboxes[0].innerHTML =
-              "<b>Safe hand-off workflow</b>1. Import the original Tolgee JSON export.<br>2. Import ChatGPT proposals.<br>3. Decide page by page.<br>4. Export and share the single final file.<br>5. Use Generate final package to create the final JSON and review report.<br><br>No AI/API calls or Tolgee credentials are used in this HTML file.";
+              "<b>Safe hand-off workflow</b>1. Open the combined review workspace JSON.<br>2. Add the screenshots folder if available.<br>3. Decide page by page.<br>4. Export and share the single final file.<br>5. Use Generate final package to create the final JSON and review report.<br><br>No AI/API calls or Tolgee credentials are used in this HTML file.";
             sideboxes[1].innerHTML =
               "<b>Progress is local</b>Auto-saves in this browser profile. Optional file autosave writes save/{project-name}_{project-id}.json beside the tool. Download a progress backup before switching devices or clearing browser data.";
           }
@@ -1604,6 +1632,7 @@
                 "ok",
               );
             } catch (e) {
+              logClientError("Backup-file autosave failed", e);
               saveResult.fileError =
                 e.message || "permission or disk error";
               setAutosaveStatus(
@@ -1644,6 +1673,7 @@
                 "ok",
               );
             } catch (e) {
+              logClientError("Folder autosave failed", e);
               saveResult.fileError =
                 e.message || "permission or disk error";
               setAutosaveStatus(
@@ -1793,12 +1823,14 @@
           );
           return true;
         } catch (e) {
-          if (e.name !== "AbortError")
+          if (e.name !== "AbortError") {
+            logClientError("Saving-location selection failed", e);
             notify(
               (languageConfig.toolLanguage === "zh"
                 ? "无法选择保存位置："
                 : "Could not choose saving location: ") + e.message,
             );
+          }
           return false;
         }
       }
@@ -2226,6 +2258,161 @@
           .forEach((b) => b.classList.toggle("active", b.dataset.view === v));
         render();
       }
+      function mobileDeckEnabled() {
+        if (!mobileDeckMedia.matches) return false;
+        return doubleCheckMode
+          ? currentView === "doubleToCheck"
+          : currentView === "pending" || currentView === "unchanged";
+      }
+      function mobileDeckFilterSignature() {
+        const scopes = selectedSearchScopes().slice().sort();
+        return JSON.stringify({
+          mode: doubleCheckMode ? "double" : "review",
+          view: currentView,
+          query: $("q")?.value || "",
+          scopes,
+          confidence: $("confidence")?.value || "any",
+          issues: $("onlyIssues")?.checked === true,
+          sort: $("sort")?.value || "source",
+          size: Number($("mobileDeckSize")?.value) || 10,
+        });
+      }
+      function clearMobileDeckPresentation() {
+        $("mobileDeckBar").hidden = true;
+        $("list").classList.remove("mobile-deck-list");
+        document.body.classList.remove("mobile-deck-mode");
+      }
+      function resetMobileDeck() {
+        mobileDeckState = {
+          signature: "",
+          deckNumber: 1,
+          size: Number($("mobileDeckSize")?.value) || 10,
+          identities: [],
+          initialSize: 0,
+          complete: false,
+        };
+      }
+      function updateMobileDeckBar(allEligibleRows) {
+        const bar = $("mobileDeckBar");
+        if (!mobileDeckEnabled()) {
+          clearMobileDeckPresentation();
+          return;
+        }
+        bar.hidden = false;
+        $("list").classList.add("mobile-deck-list");
+        document.body.classList.add("mobile-deck-mode");
+        const zh = languageConfig.toolLanguage === "zh";
+        const remaining = mobileDeckState.identities.length;
+        const finished = Math.max(0, mobileDeckState.initialSize - remaining);
+        $("mobileDeckStatus").textContent = zh
+          ? `第 ${mobileDeckState.deckNumber} 组`
+          : `Deck ${mobileDeckState.deckNumber}`;
+        $("mobileDeckRemaining").textContent = mobileDeckState.complete
+          ? zh
+            ? "本组已完成"
+            : "Deck complete"
+          : mobileDeckState.initialSize
+            ? zh
+              ? `第 ${Math.min(finished + 1, mobileDeckState.initialSize)} 张，共 ${mobileDeckState.initialSize} 张 · 剩余 ${remaining} 张`
+              : `Card ${Math.min(finished + 1, mobileDeckState.initialSize)} of ${mobileDeckState.initialSize} · ${remaining} remaining`
+            : zh
+              ? "没有待处理卡片"
+              : "No cards waiting";
+        const rejectLegend = bar.querySelector(".mobile-deck-legend .reject");
+        const rejectAvailable = !doubleCheckMode && currentView === "pending";
+        if (rejectLegend) {
+          rejectLegend.classList.toggle("disabled", !rejectAvailable);
+          rejectLegend.textContent = rejectAvailable
+            ? zh
+              ? "← 拒绝"
+              : "← Reject"
+            : zh
+              ? "← 此处不适用"
+              : "← Not used here";
+        }
+        const next = $("mobileNextDeck");
+        next.hidden =
+          !mobileDeckState.complete || allEligibleRows.length === 0;
+        next.textContent = zh ? "开始下一组" : "Start next deck";
+      }
+      function mobileDeckChunk(allEligibleRows) {
+        if (!mobileDeckEnabled()) {
+          clearMobileDeckPresentation();
+          return null;
+        }
+        const signature = mobileDeckFilterSignature();
+        const size = Number($("mobileDeckSize").value) || 10;
+        if (
+          mobileDeckState.signature !== signature ||
+          mobileDeckState.size !== size
+        ) {
+          mobileDeckState = {
+            signature,
+            deckNumber: 1,
+            size,
+            identities: allEligibleRows.slice(0, size).map(rowIdentity),
+            initialSize: Math.min(size, allEligibleRows.length),
+            complete: false,
+          };
+        } else {
+          const eligible = new Set(allEligibleRows.map(rowIdentity));
+          mobileDeckState.identities = mobileDeckState.identities.filter(
+            (identity) => eligible.has(identity),
+          );
+          if (
+            mobileDeckState.initialSize > 0 &&
+            mobileDeckState.identities.length === 0
+          )
+            mobileDeckState.complete = true;
+        }
+        updateMobileDeckBar(allEligibleRows);
+        if (mobileDeckState.complete) return [];
+        const active = findRow(mobileDeckState.identities[0]);
+        return active ? [active] : [];
+      }
+      function startNextMobileDeck() {
+        const eligibleRows = doubleCheckMode
+          ? doubleCheckVisibleRows()
+          : visibleRows();
+        const size = Number($("mobileDeckSize").value) || 10;
+        mobileDeckState = {
+          signature: mobileDeckFilterSignature(),
+          deckNumber: mobileDeckState.deckNumber + 1,
+          size,
+          identities: eligibleRows.slice(0, size).map(rowIdentity),
+          initialSize: Math.min(size, eligibleRows.length),
+          complete: false,
+        };
+        render();
+      }
+      function rotateMobileDeck() {
+        if (mobileDeckState.identities.length <= 1) {
+          notify(
+            languageConfig.toolLanguage === "zh"
+              ? "这是本组最后一张卡片。"
+              : "This is the only card left in this deck.",
+          );
+          return;
+        }
+        mobileDeckState.identities.push(mobileDeckState.identities.shift());
+        render();
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? "已暂时跳过；此卡片已移到本组末尾。"
+            : "Skipped for now; the card moved to the end of this deck.",
+        );
+      }
+      function restoreRowToMobileDeck(row) {
+        if (!mobileDeckEnabled() || !row) return;
+        const identity = rowIdentity(row);
+        if (!mobileDeckState.identities.includes(identity))
+          mobileDeckState.identities.unshift(identity);
+        mobileDeckState.initialSize = Math.max(
+          mobileDeckState.initialSize,
+          mobileDeckState.identities.length,
+        );
+        mobileDeckState.complete = false;
+      }
       function markReviewed(r) {
         r.translation_state = "REVIEWED";
         r.translation_state_raw = "REVIEWED";
@@ -2398,13 +2585,24 @@
         page = Math.max(1, Math.min(page, pages));
         pageByView[currentView] = page;
         const start = (page - 1) * size;
-        const chunk = arr.slice(start, start + size);
-        $("shown").textContent = arr.length ? `Showing ${start + 1}–${Math.min(start + size, arr.length)} of ${arr.length} matching strings (${all} total)` : `0 matching strings (${all} total)`;
+        const deckChunk = mobileDeckChunk(arr);
+        const deckMode = deckChunk !== null;
+        const chunk = deckMode ? deckChunk : arr.slice(start, start + size);
+        $("shown").textContent = deckMode
+          ? mobileDeckState.complete
+            ? `Deck ${mobileDeckState.deckNumber} complete · ${arr.length} entries remain`
+            : `${mobileDeckState.identities.length} cards remain in deck ${mobileDeckState.deckNumber} · ${arr.length} entries remain in this section`
+          : arr.length ? `Showing ${start + 1}–${Math.min(start + size, arr.length)} of ${arr.length} matching strings (${all} total)` : `0 matching strings (${all} total)`;
         $("shownBottom").textContent = $("shown").textContent;
         $("pageInfo").textContent = `Page ${arr.length ? page : 0} of ${arr.length ? pages : 0}`;
         ["firstPage", "prevPage", "prevBottom"].forEach((id) => ($(id).disabled = page <= 1 || !arr.length));
         ["nextPage", "nextBottom", "lastPage"].forEach((id) => ($(id).disabled = page >= pages || !arr.length));
-        $("list").innerHTML = chunk.length ? chunk.map(doubleCheckCardWithIdentity).join("") : `<div class="empty"><b>${esc(languageConfig.toolLanguage === "zh" ? "没有待复核条目" : "No entries in this view")}</b></div>`;
+        $("list").innerHTML = chunk.length
+          ? chunk.map(doubleCheckCardWithIdentity).join("")
+          : deckMode && mobileDeckState.complete
+            ? mobileDeckCompleteHTML(arr.length)
+            : `<div class="empty"><b>${esc(languageConfig.toolLanguage === "zh" ? "没有待复核条目" : "No entries in this view")}</b></div>`;
+        if (deckMode && chunk.length) decorateMobileDeckCard();
       }
       function hasReviewDecision(r) {
         return ["accepted", "rejected", "edited"].includes(statusOf(r));
@@ -2634,10 +2832,20 @@
           pages = Math.max(1, Math.ceil(arr.length / size));
         page = Math.max(1, Math.min(page, pages));
         pageByView[currentView] = page;
-        const start = (page - 1) * size,
-          chunk = arr.slice(start, start + size);
+        const start = (page - 1) * size;
+        const deckChunk = mobileDeckChunk(arr);
+        const deckMode = deckChunk !== null;
+        const chunk = deckMode ? deckChunk : arr.slice(start, start + size);
         $("shown").textContent =
-          languageConfig.toolLanguage === "zh"
+          deckMode
+            ? mobileDeckState.complete
+              ? languageConfig.toolLanguage === "zh"
+                ? `第 ${mobileDeckState.deckNumber} 组已完成 · 此部分剩余 ${arr.length} 条`
+                : `Deck ${mobileDeckState.deckNumber} complete · ${arr.length} entries remain`
+              : languageConfig.toolLanguage === "zh"
+                ? `第 ${mobileDeckState.deckNumber} 组剩余 ${mobileDeckState.identities.length} 张卡片 · 此部分剩余 ${arr.length} 条`
+                : `${mobileDeckState.identities.length} cards remain in deck ${mobileDeckState.deckNumber} · ${arr.length} entries remain in this section`
+            : languageConfig.toolLanguage === "zh"
             ? arr.length
               ? `显示第 ${start + 1}–${Math.min(start + size, arr.length)} 条，共 ${arr.length} 条匹配字符串（总计 ${rows.length} 条）`
               : `0 条匹配字符串（总计 ${rows.length} 条）`
@@ -2657,7 +2865,10 @@
         );
         $("list").innerHTML = chunk.length
           ? chunk.map(cardHTML).join("")
-          : `<div class="empty"><b>${esc(tr("noStrings"))}</b>${rows.length ? esc(tr("tryFilter")) : esc(tr("noSourceLoaded"))}</div>`;
+          : deckMode && mobileDeckState.complete
+            ? mobileDeckCompleteHTML(arr.length)
+            : `<div class="empty"><b>${esc(tr("noStrings"))}</b>${rows.length ? esc(tr("tryFilter")) : esc(tr("noSourceLoaded"))}</div>`;
+        if (deckMode && chunk.length) decorateMobileDeckCard();
         document.title =
           (tolgee?.project?.name || "ULearning") + " — Translation Review Desk";
       }
@@ -2986,7 +3197,7 @@
            ? ""
            : `<div class="panelwrap"${targetDirAttr}><div class="label">${esc(zhUI ? "CHATGPT 翻译提案" : "CHATGPT " + tr("proposal"))}</div><div class="panel proposal edit-source"${proposalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "点击后从 ChatGPT 提案开始编辑" : "Click to edit starting from the ChatGPT proposal")}" data-act="editProposal" data-key="${esc(rowIdentity(r))}">${esc(proposalView.text)}${icuPreviewNoteHTML(proposalView, rowIdentity(r))}</div><div class="edit-hint">${esc(tr("clickProposal"))}</div>${warning}</div>`;
         const finalPanel = `<div class="panelwrap"${targetDirAttr}><div class="label">${esc((zhUI ? "最终" : "FINAL") + " " + targetName.toUpperCase() + " · " + tr("exportResult"))}</div><div class="panel edit-source"${finalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "编辑当前最终译文" : "Edit the current final translation")}" data-act="editFinal" data-key="${esc(rowIdentity(r))}">${esc(finalView.text || "") || `<span class="missing">${esc(tr("emptyTarget"))}</span>`}${icuPreviewNoteHTML(finalView, rowIdentity(r))}</div><div class="finalnote" style="margin-top:6px">${esc(decisionText)}</div></div>`;
-        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` · object: ${esc(r.object_id)}` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(s)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span>${r.clarification_needed ? `<span class="chip pending" title="A human needs to clarify the meaning or context.">${esc(tr("clarificationNeeded"))}</span>` : ""}${r.unable_to_translate ? '<span class="chip bad">Unable to translate</span>' : ""}</div></div>
+        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` · object: ${esc(r.object_id)}` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(s)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span>${r.clarification_needed ? `<span class="chip pending" title="A human needs to clarify the meaning or context.">${esc(tr("clarificationNeeded"))}</span>` : ""}${r.unable_to_translate ? '<span class="chip bad">Unable to translate</span>' : ""}</div></div>
  <div class="cols ${unchangedProposal ? "cols-unchanged" : ""}">${existingPanel}${proposalPanel}${finalPanel}</div>
  ${r.reason ? `<div class="reason"><b>${esc(r.issue_category || (zhUI ? "审核备注" : "Reviewer note"))}:</b> ${esc(r.reason)}</div>` : ""}${screenshotHTML(r)}<details class="context"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
 
@@ -3007,6 +3218,140 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         // Backward compatibility for older saved UI state that stored bare keys.
         const matches = rows.filter((r) => r.key === identity);
         return matches.length === 1 ? matches[0] : null;
+      }
+      function mobileDeckCompleteHTML(remaining) {
+        const zh = languageConfig.toolLanguage === "zh";
+        return `<div class="empty mobile-deck-complete"><b>${esc(zh ? "本组已完成" : "Deck complete")}</b>${esc(
+          remaining
+            ? zh
+              ? `还有 ${remaining} 个条目。点击“开始下一组”继续。`
+              : `${remaining} entries remain. Tap Start next deck to continue.`
+            : zh
+              ? "此部分的所有卡片都已处理。"
+              : "Every card in this section has been handled.",
+        )}</div>`;
+      }
+      function activeMobileDeckCard() {
+        return $("list").querySelector(".item.mobile-deck-active");
+      }
+      function mobileDeckCardIdentity(card) {
+        return card?.dataset.rowKey || card?.dataset.doubleCheckKey || "";
+      }
+      function decorateMobileDeckCard() {
+        const card = $("list").querySelector(".item");
+        if (!card) return;
+        card.classList.add("mobile-deck-active");
+        const zh = languageConfig.toolLanguage === "zh";
+        const rejectAvailable = !doubleCheckMode && currentView === "pending";
+        card.insertAdjacentHTML(
+          "afterbegin",
+          `<div class="mobile-swipe-handle" role="note" aria-label="${esc(zh ? "在此处滑动卡片" : "Swipe the card from this handle")}"><span></span>${esc(zh ? "从这里滑动" : "Swipe from here")}<span></span></div><div class="mobile-swipe-overlay accept">${esc(doubleCheckMode ? (zh ? "标记已检查" : "CHECKED") : zh ? "接受" : "ACCEPT")}</div><div class="mobile-swipe-overlay reject${rejectAvailable ? "" : " disabled"}">${esc(rejectAvailable ? (zh ? "拒绝" : "REJECT") : zh ? "不可用" : "NOT USED")}</div><div class="mobile-swipe-overlay unable">${esc(zh ? "无法翻译" : "UNABLE")}</div><div class="mobile-swipe-overlay skip">${esc(zh ? "暂时跳过" : "SKIP")}</div>`,
+        );
+      }
+      function mobileSwipeDirection(dx, dy, threshold = 0) {
+        const ax = Math.abs(dx),
+          ay = Math.abs(dy);
+        if (Math.max(ax, ay) < threshold) return "";
+        if (ax > ay * 1.15) return dx > 0 ? "right" : "left";
+        if (ay > ax * 1.15) return dy > 0 ? "down" : "up";
+        return "";
+      }
+      function resetMobileDeckCardVisual(card) {
+        if (!card) return;
+        card.style.removeProperty("transform");
+        card.style.removeProperty("transition");
+        card.classList.remove("is-dragging");
+        card
+          .querySelectorAll(".mobile-swipe-overlay")
+          .forEach((overlay) => overlay.classList.remove("visible"));
+      }
+      function beginMobileDeckGesture(event) {
+        if (!mobileDeckEnabled() || mobileDeckGesture) return;
+        const card = event.target.closest(".mobile-deck-active");
+        if (!card) return;
+        const handle = event.target.closest(".mobile-swipe-handle");
+        const interactive = event.target.closest(
+          "button,input,select,textarea,a,summary,details,label,[contenteditable='true'],[data-act]",
+        );
+        if (interactive && !handle) return;
+        // Touch users swipe from the handle so the long card remains normally scrollable.
+        if (event.pointerType !== "mouse" && !handle) return;
+        mobileDeckGesture = {
+          pointerId: event.pointerId,
+          card,
+          startX: event.clientX,
+          startY: event.clientY,
+          dx: 0,
+          dy: 0,
+        };
+        card.classList.add("is-dragging");
+        try {
+          card.setPointerCapture(event.pointerId);
+        } catch (_) {}
+      }
+      function moveMobileDeckGesture(event) {
+        const gesture = mobileDeckGesture;
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        gesture.dx = event.clientX - gesture.startX;
+        gesture.dy = event.clientY - gesture.startY;
+        if (Math.max(Math.abs(gesture.dx), Math.abs(gesture.dy)) < 4) return;
+        event.preventDefault();
+        const angle = Math.max(-8, Math.min(8, gesture.dx / 24));
+        gesture.card.style.transform = `translate3d(${gesture.dx}px, ${gesture.dy}px, 0) rotate(${angle}deg)`;
+        const direction = mobileSwipeDirection(gesture.dx, gesture.dy, 24);
+        const className = {
+          right: "accept",
+          left: "reject",
+          down: "unable",
+          up: "skip",
+        }[direction];
+        gesture.card
+          .querySelectorAll(".mobile-swipe-overlay")
+          .forEach((overlay) =>
+            overlay.classList.toggle(
+              "visible",
+              Boolean(className && overlay.classList.contains(className)),
+            ),
+          );
+      }
+      async function finishMobileDeckGesture(event) {
+        const gesture = mobileDeckGesture;
+        if (!gesture || gesture.pointerId !== event.pointerId) return;
+        mobileDeckGesture = null;
+        const direction = mobileSwipeDirection(gesture.dx, gesture.dy, 80);
+        const identity = mobileDeckCardIdentity(gesture.card);
+        resetMobileDeckCardVisual(gesture.card);
+        if (!direction || !identity) return;
+        suppressMobileDeckClickUntil = Date.now() + 450;
+        if (direction === "up") {
+          rotateMobileDeck();
+          return;
+        }
+        if (direction === "left") {
+          if (doubleCheckMode || currentView === "unchanged") {
+            notify(
+              languageConfig.toolLanguage === "zh"
+                ? "此列表没有拒绝操作。向右确认、向上跳过或向下标记为无法翻译。"
+                : "Reject is not used in this list. Swipe right to confirm, up to skip, or down for Unable to translate.",
+              5000,
+            );
+            return;
+          }
+          await act(identity, "reject");
+          return;
+        }
+        if (direction === "down") {
+          await act(identity, "toggleUntranslatable");
+          return;
+        }
+        await act(
+          identity,
+          doubleCheckMode
+            ? "doubleCheckToggle"
+            : currentView === "unchanged"
+              ? "acceptUnchanged"
+              : "accept",
+        );
       }
       async function copyText(value) {
         if (navigator.clipboard && window.isSecureContext) {
@@ -3290,6 +3635,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       function restoreDecisionSnapshot(r, snapshot) {
         Object.assign(r, snapshot);
+        restoreRowToMobileDeck(r);
         render();
         persist();
       }
@@ -3878,6 +4224,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           container.classList.remove("hidden");
           applyIcuEditorDirection();
         } catch (error) {
+          logClientError("ICU preview failed", error);
           output.textContent = `Preview error: ${error.message || error}`;
           container.classList.remove("hidden");
         }
@@ -4123,6 +4470,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             6500,
           );
         } catch (error) {
+          logClientError("ICU rule creation failed", error);
           const result = $("icuValidationResult");
           result.className = "icu-result invalid";
           result.textContent = `Could not create ICU: ${error.message || error}`;
@@ -4227,7 +4575,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (e.key === "ArrowLeft") navigateScreenshot(-1);
         if (e.key === "ArrowRight") navigateScreenshot(1);
       });
+      $("list").addEventListener("pointerdown", beginMobileDeckGesture);
+      $("list").addEventListener("pointermove", moveMobileDeckGesture);
+      $("list").addEventListener("pointerup", finishMobileDeckGesture);
+      $("list").addEventListener("pointercancel", (event) => {
+        if (!mobileDeckGesture || mobileDeckGesture.pointerId !== event.pointerId)
+          return;
+        resetMobileDeckCardVisual(mobileDeckGesture.card);
+        mobileDeckGesture = null;
+      });
       $("list").addEventListener("click", (e) => {
+        if (Date.now() < suppressMobileDeckClickUntil) {
+          e.preventDefault();
+          return;
+        }
         if (e.target.matches("[data-icu-preview-input]")) {
           e.stopPropagation();
           return;
@@ -4241,7 +4602,23 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           }
         }
         let b = e.target.closest("[data-act]");
-        if (!b) return;
+        if (!b) {
+          if (
+            mobileDeckEnabled() &&
+            !e.target.closest(
+              "button,input,select,textarea,a,summary,details,label,[contenteditable='true'],.mobile-swipe-handle",
+            )
+          ) {
+            const card = e.target.closest(".mobile-deck-active");
+            const identity = mobileDeckCardIdentity(card);
+            if (identity)
+              act(
+                identity,
+                doubleCheckMode ? "doubleCheckEdit" : "editFinal",
+              );
+          }
+          return;
+        }
         if (b.dataset.act === "showScreenshot") {
           showScreenshot(b.dataset.key, b.dataset.shotIndex);
           return;
@@ -4284,7 +4661,129 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           act(e.target.dataset.key, e.target.dataset.act);
         }
       });
+      $("mobileDeckSize").addEventListener("change", () => {
+        resetMobileDeck();
+        render();
+      });
+      $("mobileNextDeck").addEventListener("click", startNextMobileDeck);
+      const mobileDeckMediaChanged = () => {
+        resetMobileDeck();
+        render();
+      };
+      if (typeof mobileDeckMedia.addEventListener === "function")
+        mobileDeckMedia.addEventListener("change", mobileDeckMediaChanged);
+      else mobileDeckMedia.addListener(mobileDeckMediaChanged);
+      function closeMobileExport() {
+        $("mobileExportModal").classList.remove("open");
+        pendingMobileExport = null;
+      }
+      function offerJsonExport(filename, content) {
+        const mime = "application/json";
+        const native = window.UTranslateNative?.isNative === true;
+        if (!native && !mobileDeckMedia.matches) {
+          download(filename, content, mime);
+          return;
+        }
+        pendingMobileExport = { filename, content, mime };
+        $("mobileExportFilename").textContent = filename;
+        $("mobileExportModal").classList.add("open");
+      }
+      async function savePendingMobileExport() {
+        const payload = pendingMobileExport;
+        if (!payload) return;
+        try {
+          if (
+            window.UTranslateNative?.isNative === true &&
+            typeof window.UTranslateNative.saveJson === "function"
+          ) {
+            const result = await window.UTranslateNative.saveJson(
+              payload.filename,
+              payload.content,
+            );
+            closeMobileExport();
+            notify(
+              `Saved ${payload.filename}${result?.uri ? ` · ${result.uri}` : ""}`,
+              6000,
+            );
+            return;
+          }
+          download(payload.filename, payload.content, payload.mime);
+          closeMobileExport();
+          notify(`Saved ${payload.filename}.`, 4500);
+        } catch (error) {
+          logClientError("Mobile JSON save failed", error);
+          notify(`Could not save JSON: ${error.message || "unknown error"}`, 7000);
+        }
+      }
+      async function sharePendingMobileExport() {
+        const payload = pendingMobileExport;
+        if (!payload) return;
+        try {
+          if (
+            window.UTranslateNative?.isNative === true &&
+            typeof window.UTranslateNative.shareJson === "function"
+          ) {
+            await window.UTranslateNative.shareJson(
+              payload.filename,
+              payload.content,
+            );
+            closeMobileExport();
+            return;
+          }
+          const file = new File([payload.content], payload.filename, {
+            type: payload.mime,
+          });
+          if (
+            typeof navigator.share === "function" &&
+            (!navigator.canShare || navigator.canShare({ files: [file] }))
+          ) {
+            await navigator.share({
+              title: payload.filename,
+              text: "uTranslate final review JSON",
+              files: [file],
+            });
+            closeMobileExport();
+            return;
+          }
+          download(payload.filename, payload.content, payload.mime);
+          closeMobileExport();
+          notify(
+            "This browser cannot share JSON files directly, so the file was saved instead.",
+            6500,
+          );
+        } catch (error) {
+          if (error?.name === "AbortError") return;
+          logClientError("Mobile JSON share failed", error);
+          notify(`Could not share JSON: ${error.message || "unknown error"}`, 7000);
+        }
+      }
+      $("closeMobileExport").addEventListener("click", closeMobileExport);
+      $("cancelMobileExport").addEventListener("click", closeMobileExport);
+      $("saveMobileExport").addEventListener("click", savePendingMobileExport);
+      $("shareMobileExport").addEventListener("click", sharePendingMobileExport);
+      $("mobileExportModal").addEventListener("click", (event) => {
+        if (event.target.id === "mobileExportModal") closeMobileExport();
+      });
       function download(filename, content, mime = "application/json") {
+        if (
+          window.UTranslateNative?.isNative === true &&
+          mime.includes("json") &&
+          typeof window.UTranslateNative.saveJson === "function"
+        ) {
+          window.UTranslateNative
+            .saveJson(filename, content)
+            .then((result) =>
+              notify(
+                `Saved ${filename}${result?.uri ? ` · ${result.uri}` : ""}`,
+                6000,
+              ),
+            )
+            .catch((error) => {
+              logClientError("Native JSON download failed", error);
+              notify(`Could not save ${filename}: ${error.message || "unknown error"}`, 7000);
+            });
+          return;
+        }
         downloadBlob(filename, new Blob([content], { type: mime }));
       }
       function downloadBlob(filename, blob) {
@@ -4807,7 +5306,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             tolgee.project,
             "final_transfer",
           );
-          download(filename, JSON.stringify(payload, null, 2));
+          offerJsonExport(filename, JSON.stringify(payload, null, 2));
           notify(
             languageConfig.toolLanguage === "zh"
               ? `最终文件已导出：${filename}。发送此单个 JSON 文件即可。`
@@ -4815,6 +5314,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             6000,
           );
         } catch (error) {
+          logClientError("Final file export failed", error);
           notify(
             (languageConfig.toolLanguage === "zh"
               ? "无法导出最终文件："
@@ -4898,6 +5398,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             6000,
           );
         } catch (error) {
+          logClientError("Progress backup export failed", error);
           notify(
             (languageConfig.toolLanguage === "zh"
               ? "无法创建进度备份："
@@ -4953,9 +5454,83 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         persist();
         notify(
           languageConfig.toolLanguage === "zh"
-            ? "已恢复审核备份。"
-            : "Progress backup restored.",
+            ? "已打开审核工作区。"
+            : "Review workspace opened.",
         );
+      }
+      function reviewWorkspaceKind(data) {
+        if (data?.proposal_package_schema_version === 1)
+          return "proposal";
+        if (data?.final_transfer_schema_version === 1)
+          return "finalTransfer";
+        return "backup";
+      }
+      function validateProposalWorkspace(data) {
+        if (data?.proposal_package_schema_version !== 1) return;
+        const originals = data.originalTolgeeJson?.translations;
+        const semanticTranslations = data.tolgee?.translations;
+        const workspaceRows = data.rows;
+        if (!Array.isArray(originals))
+          throw Error(
+            "This proposal workspace is missing originalTolgeeJson.translations.",
+          );
+        if (!Array.isArray(semanticTranslations))
+          throw Error(
+            "This proposal workspace is missing tolgee.translations.",
+          );
+        if (
+          workspaceRows.length !== originals.length ||
+          semanticTranslations.length !== originals.length
+        )
+          throw Error(
+            `This proposal workspace has inconsistent entry counts: ${originals.length} original, ${semanticTranslations.length} Tolgee, and ${workspaceRows.length} review rows.`,
+          );
+        const originalProjectId = data.originalTolgeeJson?.project?.id;
+        const workspaceProjectId = data.tolgee?.project?.id;
+        if (
+          originalProjectId != null &&
+          workspaceProjectId != null &&
+          String(originalProjectId) !== String(workspaceProjectId)
+        )
+          throw Error(
+            `Project ID mismatch: original project ${originalProjectId}, workspace project ${workspaceProjectId}.`,
+          );
+        const config = data.languageConfig || data.tolgee?.review_config;
+        if (!config?.baseCode || !config?.targetCode)
+          throw Error(
+            "This proposal workspace is missing its base and target language configuration.",
+          );
+        const keyIds = new Set();
+        const objectIds = new Set();
+        const sameIdentity = (left, right) =>
+          String(left?.key_id ?? "") === String(right?.key_id ?? "") &&
+          String(left?.object_id ?? "") === String(right?.object_id ?? "") &&
+          String(left?.key ?? "") === String(right?.key ?? "") &&
+          String(left?.namespace ?? "") === String(right?.namespace ?? "");
+        originals.forEach((original, index) => {
+          const row = workspaceRows[index];
+          const semantic = semanticTranslations[index];
+          if (!sameIdentity(row, original) || !sameIdentity(semantic, original))
+            throw Error(
+              `Entry ${index + 1} does not match the original key identity or order. Generate the workspace again without reordering entries.`,
+            );
+          if (Number(row.originalIndex) !== index)
+            throw Error(
+              `Entry ${index + 1} has originalIndex ${row.originalIndex}; expected ${index}.`,
+            );
+          if (original.key_id != null) {
+            const value = String(original.key_id);
+            if (keyIds.has(value))
+              throw Error(`Duplicate key_id ${value} in the proposal workspace.`);
+            keyIds.add(value);
+          }
+          if (original.object_id != null) {
+            const value = String(original.object_id);
+            if (objectIds.has(value))
+              throw Error(`Duplicate object_id ${value} in the proposal workspace.`);
+            objectIds.add(value);
+          }
+        });
       }
       function syncProject() {
         let p = tolgee?.project || {};
@@ -5036,16 +5611,16 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             ? `已从 ${tolgee.project?.name || "项目"}（ID ${tolgee.project?.id ?? "—"}）导入 ${rows.length} 个键。`
             : `Imported ${rows.length} keys from ${tolgee.project?.name || "project"} (ID ${tolgee.project?.id ?? "—"}).`
           : languageConfig.toolLanguage === "zh"
-            ? "尚未导入 JSON 文件。"
-            : "JSON files not imported yet.";
+            ? "尚未打开审核工作区。"
+            : "No review workspace opened yet.";
         $("setupJsonStatus").className =
           "setup-status" + (hasSource ? " ok" : "");
         $("setupImportScreenshots").disabled = !hasSource || nshots === 0;
         if (!hasSource) {
           $("setupScreenshotStatus").textContent =
             languageConfig.toolLanguage === "zh"
-              ? "请先导入 Tolgee JSON，再加载截图。"
-              : "Import the Tolgee JSON before loading screenshots.";
+              ? "请先打开审核工作区，再加载截图。"
+              : "Open the review workspace before loading screenshots.";
           $("setupScreenshotStatus").className = "setup-status";
           $("setupSkipScreenshots").hidden = true;
         } else if (nshots === 0) {
@@ -5152,22 +5727,48 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("restoreBackupError").textContent = "";
         $("continueRestoreBackup").disabled = true;
         const doubleCheck = context === "doubleCheck";
-        $("restoreBackupTitle").textContent = doubleCheck ? "Conduct double check" : "Restore review progress";
+        const setup = context === "setup";
+        const zh = languageConfig.toolLanguage === "zh";
+        $("restoreBackupTitle").textContent = doubleCheck
+          ? zh ? "进行双重复核" : "Conduct double check"
+          : setup
+            ? tr("restoreTitle")
+            : zh ? "恢复审核进度" : "Restore review progress";
         $("restoreBackupIntro").textContent = doubleCheck
-          ? "Select a progress backup JSON. The optional screenshots folder can be added now; no original or proposal JSON is required."
-          : "Select the progress backup JSON. You may also select the screenshots folder now so screenshot images are available immediately.";
+          ? zh
+            ? "请选择进度备份 JSON。可同时添加可选的截图文件夹；无需原始 JSON 或提案 JSON。"
+            : "Select a progress backup JSON. The optional screenshots folder can be added now; no original or proposal JSON is required."
+          : setup
+            ? tr("restoreIntro")
+            : zh
+              ? "请选择进度备份 JSON。也可以同时选择截图文件夹，以便立即查看图片。"
+              : "Select the progress backup JSON. You may also select the screenshots folder now so screenshot images are available immediately.";
+        $("restoreBackupFileLabel").textContent = setup
+          ? tr("restoreFile")
+          : zh ? "进度备份 JSON（必需）" : "Progress backup JSON (required)";
+        $("continueRestoreBackup").textContent = setup
+          ? tr("continueRestore")
+          : zh ? "继续恢复" : "Continue restore";
         $("restoreBackupModal").classList.add("open");
       }
       function closeRestoreBackupModal() {
         $("restoreBackupModal").classList.remove("open");
         $("restoreBackupError").textContent = "";
       }
-      async function finishRestoredSetup(screenshotResult = null) {
+      async function finishRestoredSetup(screenshotResult = null, openedData = null) {
+        const kind = reviewWorkspaceKind(openedData);
+        const zh = languageConfig.toolLanguage === "zh";
+        const action =
+          kind === "proposal"
+            ? zh ? "已打开新的提案工作区" : "Opened new proposal workspace"
+            : kind === "finalTransfer"
+              ? zh ? "已打开最终交接工作区" : "Opened final-transfer workspace"
+              : zh ? "已恢复审核工作区" : "Restored review workspace";
         setupScreenshotsHandled =
           screenshotReferenceCount() === 0 || screenshotResult !== null;
         refreshSetup();
         $("setupJsonStatus").textContent =
-          `Restored ${rows.length} reviewed entries from ${tolgee.project?.name || "project"} (ID ${tolgee.project?.id ?? "—"}).`;
+          `${action}: ${rows.length} ${zh ? "条目，项目" : "entries from"} ${tolgee.project?.name || (zh ? "项目" : "project")} (ID ${tolgee.project?.id ?? "—"}).`;
         $("setupJsonStatus").className = "setup-status ok";
         $("setupScreenshotStatus").textContent = screenshotResult
           ? languageConfig.toolLanguage === "zh"
@@ -5213,6 +5814,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             7000,
           );
         } catch (error) {
+          logClientError("Final package generation failed", error);
           notify(
             (languageConfig.toolLanguage === "zh"
               ? "无法生成最终包："
@@ -5267,8 +5869,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             !Array.isArray(backup.rows)
           )
             throw Error(
-              "This file is not a valid Translation Review Desk progress backup. Choose a JSON created by Download backup or the tool's save/ folder.",
+              "This is not a valid review workspace. Choose a proposal workspace, progress backup, or final-transfer JSON created for this tool.",
             );
+          validateProposalWorkspace(backup);
           if (restoreModalContext === "doubleCheck") {
             const issues = validateDoubleCheckBackup(backup);
             if (issues.pending.length || issues.uncheckedUnchanged.length) {
@@ -5284,7 +5887,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           await clearStoredHandle("autosaveFileHandle");
           await clearStoredHandle("autosaveDirectoryHandle");
           setAutosaveStatus(
-            "Backup restored. Choose Project → Change saving location to enable file autosave on this device.",
+            "Review workspace opened. Choose Project → Change saving location to enable file autosave on this device.",
           );
           if (restoreModalContext !== "doubleCheck")
             configureDoubleCheckMode(false);
@@ -5311,7 +5914,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               5000,
             );
           } else if (restoreModalContext === "setup")
-            await finishRestoredSetup(screenshotResult);
+            await finishRestoredSetup(screenshotResult, backup);
           else {
             setupScreenshotsHandled =
               screenshotReferenceCount() === 0 || screenshotResult !== null;
@@ -5327,14 +5930,22 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             render();
             await persist();
           }
+          const kind = reviewWorkspaceKind(backup);
+          const openedLabel =
+            kind === "proposal"
+              ? languageConfig.toolLanguage === "zh" ? "提案工作区已打开" : "Proposal workspace opened"
+              : kind === "finalTransfer"
+                ? languageConfig.toolLanguage === "zh" ? "最终交接工作区已打开" : "Final-transfer workspace opened"
+                : languageConfig.toolLanguage === "zh" ? "审核工作区已恢复" : "Review workspace restored";
           notify(
-            languageConfig.toolLanguage === "zh"
-              ? `备份已恢复${screenshotResult ? `，并匹配 ${screenshotResult.matched} 张截图` : "；未选择截图文件夹"}。`
-              : `Backup restored${screenshotResult ? ` with ${screenshotResult.matched} screenshot image(s) matched` : "; no screenshot folder was selected"}.`,
+            `${openedLabel}${screenshotResult ? languageConfig.toolLanguage === "zh" ? `，并匹配 ${screenshotResult.matched} 张截图` : ` with ${screenshotResult.matched} screenshot image(s) matched` : languageConfig.toolLanguage === "zh" ? "；未选择截图文件夹" : "; no screenshot folder was selected"}.`,
           );
         } catch (e) {
+          logClientError("Review workspace opening failed", e);
           $("restoreBackupError").textContent =
-            "Could not restore backup: " + e.message;
+            (languageConfig.toolLanguage === "zh"
+              ? "无法打开审核工作区："
+              : "Could not open review workspace: ") + e.message;
           $("continueRestoreBackup").disabled = false;
         }
       };
@@ -5374,6 +5985,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             6500,
           );
         } catch (e) {
+          logClientError("Screenshot-folder import failed", e);
           notify("Could not load screenshots: " + e.message);
         }
         $("setupScreenshotsInput").value = "";
@@ -5485,6 +6097,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           await persist();
           notify(messages.join(" · "));
         } catch (e) {
+          logClientError("Legacy two-file import failed", e);
           $("modalError").textContent = e.message;
         }
       };
@@ -5807,3 +6420,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
         render();
       })();
+
+      if (
+        "serviceWorker" in navigator &&
+        window.UTranslateNative?.isNative !== true
+      ) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker
+            .register("./sw.js")
+            .catch((error) => logClientError("Service worker registration failed", error));
+        });
+      }

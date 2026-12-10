@@ -1,0 +1,19 @@
+{
+  "name": "uTranslate Review",
+  "short_name": "uTranslate",
+  "description": "Mobile translation review and double-check tool",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#eef3fb",
+  "theme_color": "#17365f",
+  "icons": [
+    {
+      "src": "./app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

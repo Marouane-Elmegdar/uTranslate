@@ -3,7 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#17365f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="uTranslate" />
     <title>ULearning Translation Review Desk v39</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./styles.css" />
     <link
       id="themeStylesheet"
@@ -102,17 +107,15 @@
         <div class="setup-step" id="setupImportStep">
           <div class="step-number">2</div>
           <div class="step-content">
-            <h2 id="setupImportTitle">Import your project files</h2>
+            <h2 id="setupImportTitle">Open your review workspace</h2>
             <p id="setupImportDesc">
-              Import the original Tolgee JSON and, if available, the proposal
-              JSON. Screenshot images are selected in the next part of this
-              step.
+              Open one combined workspace JSON to start a new review or resume
+              existing work. Screenshots are optional and can be selected
+              separately.
             </p>
             <div class="setup-buttons">
-              <button id="setupImportJsons" class="primary">
-                Import JSON files</button
-              ><button id="setupRestoreBackup" class="utility">
-                Restore progress backup</button
+              <button id="setupRestoreBackup" class="primary">
+                Open review workspace</button
               ><button id="setupImportScreenshots" class="utility" disabled>
                 Import screenshots folder</button
               ><button id="setupSkipScreenshots" class="text-button" hidden>
@@ -120,13 +123,21 @@
               </button>
             </div>
             <p class="setup-hint" id="setupRestoreHint">
-              Already reviewed this project before? Restore a progress backup
-              instead of importing the Tolgee and proposal JSON files again. The
-              backup includes decisions and screenshot metadata. Image files are
-              intentionally omitted; reselect the screenshot folder to view them.
+              The same button accepts a new proposal workspace, a progress
+              backup, or a final-transfer file reopened for inspection.
             </p>
+            <details class="setup-legacy-import">
+              <summary id="setupLegacyImportSummary">Legacy two-file import</summary>
+              <p id="setupLegacyImportHelp">
+                For older projects that still use separate original Tolgee and
+                proposal JSON files.
+              </p>
+              <button id="setupImportJsons" class="utility">
+                Import original + proposal JSON
+              </button>
+            </details>
             <div class="setup-status" id="setupJsonStatus">
-              JSON files not imported yet.
+              No review workspace opened yet.
             </div>
             <div class="setup-status" id="setupScreenshotStatus">
               Import the Tolgee JSON before loading screenshots.
@@ -267,12 +278,12 @@
             <summary id="sidebarHelpLabel">Help &amp; local storage</summary>
             <div class="sidebar-help-content">
               <div class="sidebox">
-                <b>Safe hand-off workflow</b>1. Import the original Tolgee JSON
-                export.<br />2. Import ChatGPT proposals.<br />3. Decide page by
-                page.<br />4. Export and share the single final file.<br />5. Use
-                Generate final package to create the final JSON and review
-                report.<br /><br />No AI/API calls or Tolgee credentials are used
-                in this HTML file.
+                <b>Safe hand-off workflow</b>1. Open the combined review
+                workspace JSON.<br />2. Add the screenshots folder if available.<br />3.
+                Decide page by page.<br />4. Export and share the single final
+                file.<br />5. Use Generate final package to create the final JSON
+                and review report.<br /><br />No AI/API calls or Tolgee credentials
+                are used in this HTML file.
               </div>
               <div class="sidebox">
                 <b>Progress is local</b>Auto-saves in this browser profile.
@@ -492,6 +503,33 @@
               ><button class="small" id="lastPage">Last »</button>
             </div>
           </div>
+          <section
+            id="mobileDeckBar"
+            class="mobile-deck-bar"
+            aria-label="Mobile review deck"
+            hidden
+          >
+            <div class="mobile-deck-summary">
+              <strong id="mobileDeckStatus">Deck 1</strong>
+              <span id="mobileDeckRemaining">0 cards remaining</span>
+            </div>
+            <label class="mobile-deck-size" for="mobileDeckSize">
+              <span>Cards per deck</span>
+              <select id="mobileDeckSize">
+                <option value="10" selected>10</option>
+                <option value="20">20</option>
+              </select>
+            </label>
+            <div class="mobile-deck-legend" aria-label="Swipe actions">
+              <span class="accept">→ Accept</span>
+              <span class="reject">← Reject</span>
+              <span class="unable">↓ Unable</span>
+              <span class="skip">↑ Skip</span>
+            </div>
+            <button id="mobileNextDeck" class="primary" hidden>
+              Start next deck
+            </button>
+          </section>
           <div id="list" class="list">
             <div class="empty">
               <b>No Tolgee export loaded</b>Import the Tolgee JSON file from the
@@ -821,6 +859,32 @@
     </div>
     <div
       class="modalbg"
+      id="mobileExportModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mobileExportTitle"
+    >
+      <div class="modal mobile-export-modal">
+        <div class="modalhead">
+          <h2 id="mobileExportTitle">Export final JSON</h2>
+          <button id="closeMobileExport" aria-label="Close">✕</button>
+        </div>
+        <div class="modalbody">
+          <p id="mobileExportMessage">
+            Save the JSON on this device or open the system share sheet. If
+            WeChat is installed, it can be selected there.
+          </p>
+          <div class="mobile-export-filename" id="mobileExportFilename"></div>
+        </div>
+        <div class="modalfoot mobile-export-actions">
+          <button id="cancelMobileExport">Cancel</button>
+          <button id="saveMobileExport">Save JSON</button>
+          <button class="primary" id="shareMobileExport">Share JSON</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="modalbg"
       id="screenshotModal"
       role="dialog"
       aria-modal="true"
@@ -885,6 +949,7 @@
     />
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./icu-bundle.js"></script>
+    <script src="./native-bridge-bundle.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>
