@@ -1,4 +1,4 @@
-const CACHE_NAME = "utranslate-mobile-v1";
+const CACHE_NAME = "utranslate-mobile-v9-enter-save";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const APP_SHELL = [
   "./app.js",
   "./icu-bundle.js",
   "./native-bridge-bundle.js",
+  "./cloud-sync-bundle.js",
   "./manifest.webmanifest",
   "./app-icon.svg",
   "./themes/palette-1.css",

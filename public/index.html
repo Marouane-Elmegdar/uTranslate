@@ -41,6 +41,16 @@
           <button id="setupGenerateFinalPackage" class="utility">
             Generate final package
           </button>
+          <div class="cloud-setup-controls" aria-label="Cloud account">
+            <button id="setupCloudAccount" class="utility">Sign in</button>
+            <button id="setupCloudProjects" class="utility" hidden>
+              Team projects
+            </button>
+            <button id="setupAdminDashboard" class="utility" hidden>
+              Admin dashboard
+            </button>
+            <span id="setupCloudStatus" class="cloud-status">Cloud offline</span>
+          </div>
         </div>
         <div class="setup-card">
         <div class="setup-brand">
@@ -110,13 +120,13 @@
             <h2 id="setupImportTitle">Open your review workspace</h2>
             <p id="setupImportDesc">
               Open one combined workspace JSON to start a new review or resume
-              existing work. Screenshots are optional and can be selected
-              separately.
+              existing work. Tolgee screenshot links load automatically when
+              they are available.
             </p>
             <div class="setup-buttons">
               <button id="setupRestoreBackup" class="primary">
                 Open review workspace</button
-              ><button id="setupImportScreenshots" class="utility" disabled>
+              ><button id="setupImportScreenshots" class="utility" hidden disabled>
                 Import screenshots folder</button
               ><button id="setupSkipScreenshots" class="text-button" hidden>
                 No screenshots to import — skip
@@ -144,7 +154,7 @@
             </div>
           </div>
         </div>
-        <div class="setup-step setup-step-locked" id="setupFolderStep">
+        <div class="setup-step setup-step-locked hidden" id="setupFolderStep">
           <div class="step-number">3</div>
           <div class="step-content">
             <h2 id="setupFolderTitle">Choose where progress is saved</h2>
@@ -172,8 +182,9 @@
           </div>
         </div>
         <p class="setup-footnote" id="setupFootnote">
-          Your data stays in this browser and the local folder you choose. The
-          tool does not connect to Tolgee or call an AI service.
+          Signed-in workspaces synchronize online. Download backup remains
+          available for manual handoff and recovery. The tool does not connect
+          directly to Tolgee or call an AI service.
         </p>
       </div>
       </div>
@@ -189,19 +200,28 @@
           ></span>
           <span class="brand-text">Review Desk</span>
         </div>
+        <div class="mobile-progress" id="mobileProgress" aria-label="Decision progress">
+          <div class="mobile-progress-copy">
+            <strong id="mobileProgressPercent">0%</strong>
+            <span id="mobileProgressText">0 of 0 decided</span>
+          </div>
+          <div class="mobile-progress-track" aria-hidden="true">
+            <span id="mobileProgressLine"></span>
+          </div>
+        </div>
         <button
           type="button"
           class="mobile-tools-toggle"
           id="mobileToolsToggle"
           aria-expanded="false"
-          aria-controls="mobileToolsPanel"
-          aria-label="Open project tools"
+          aria-controls="reviewSidebar"
+          aria-label="Open review views"
         >
           <span></span><span></span><span></span>
         </button>
         <div class="bar-actions" id="mobileToolsPanel">
           <!-- Keep daily review actions visible; maintenance actions live in the Project menu. -->
-          <button id="importFilesTop" class="action-import">
+          <button id="importFilesTop" class="action-import" hidden>
             Import screenshots folder
           </button>
           <button id="replaceTermsTop" class="utility">
@@ -213,9 +233,11 @@
           <details class="project-menu" id="projectMenu">
             <summary id="projectMenuLabel">Project</summary>
             <div class="project-menu-popover">
-              <button id="autosaveFileTop">Change saving location</button>
+              <button id="autosaveFileTop" hidden>Change saving location</button>
               <button id="backupTop">Download backup</button>
               <button id="restoreTop">Restore backup</button>
+              <button id="cloudProjectsTop" hidden>Team projects</button>
+              <button id="cloudAdminTop" hidden>Admin dashboard</button>
               <button id="resetTop" class="danger-utility">
                 Clear workspace
               </button>
@@ -228,13 +250,17 @@
               <option value="zh">简体中文</option>
             </select>
           </label>
-          <span id="autosaveFileStatus" class="top-autosave"
+          <span id="autosaveFileStatus" class="top-autosave hidden" hidden
             title="Choose any saving folder; the tool folder uses save/, other folders receive the project JSON directly"
             role="button"
             tabindex="0"
             aria-label="Show local saving status details"
             >Local saving</span
           >
+          <span id="cloudSyncStatus" class="cloud-status top-cloud-status"
+            >Cloud offline</span
+          >
+          <button id="cloudAccountTop" class="utility">Sign in</button>
           <button id="exportTop" class="primary action-export">
             Export final file
           </button>
@@ -287,6 +313,10 @@
           </button>
           <div class="nav-divider" aria-hidden="true"></div>
           <div class="nav-group-label" id="attentionGroupLabel">Attention</div>
+          <button class="nav" data-view="clarification">
+            Needs human clarification
+            <span class="count" id="nClarification">0</span>
+          </button>
           <button class="nav" data-view="untranslatable">
             Unable to translate
             <span class="count" id="nUntranslatable">0</span>
@@ -296,17 +326,16 @@
             <div class="sidebar-help-content">
               <div class="sidebox">
                 <b>Safe hand-off workflow</b>1. Open the combined review
-                workspace JSON.<br />2. Add the screenshots folder if available.<br />3.
+                workspace JSON.<br />2. Tolgee screenshot links load automatically.<br />3.
                 Decide page by page.<br />4. Export and share the single final
                 file.<br />5. Use Generate final package to create the final JSON
                 and review report.<br /><br />No AI/API calls or Tolgee credentials
                 are used in this HTML file.
               </div>
               <div class="sidebox">
-                <b>Progress is local</b>Auto-saves in this browser profile.
-                Optional file autosave writes the project JSON in your selected
-                folder (or in save/ if you select the tool folder). Download a
-                progress backup before switching devices or clearing browser data.
+                <b>Online sync + manual backup</b>Signed-in projects synchronize
+                to the team workspace and can continue across devices. Manual
+                backup downloads remain available.
               </div>
             </div>
           </details>
@@ -403,6 +432,14 @@
               ><small id="progressText">0 of 0 proposals decided</small>
             </div>
           </section>
+          <button
+            type="button"
+            id="mobileFiltersButton"
+            class="mobile-filters-button"
+            aria-haspopup="dialog"
+          >
+            Search &amp; filters
+          </button>
           <div class="toolbar">
             <div class="search">
               <input
@@ -491,12 +528,6 @@
               <option value="high">High (90–100)</option>
               <option value="none">No estimate</option>
             </select>
-            <label
-              class="toggle clarification-control"
-              title="Shows entries where ChatGPT indicates that a person must clarify the meaning, context, or intended wording before a reliable translation can be chosen."
-              ><input type="checkbox" id="onlyIssues" /> Human clarification
-              needed</label
-            >
             <select id="sort">
               <option value="source">Source order</option>
               <option value="key">Key A–Z</option>
@@ -540,8 +571,10 @@
             <div class="mobile-deck-legend" aria-label="Swipe actions">
               <span class="accept">→ Accept</span>
               <span class="reject">← Reject</span>
-              <span class="unable">↓ Unable</span>
-              <span class="skip">↑ Skip</span>
+            </div>
+            <div class="mobile-deck-actions">
+              <button type="button" id="mobileUnableButton">Unable</button>
+              <button type="button" id="mobileSkipButton" class="primary">Skip for now</button>
             </div>
             <button id="mobileNextDeck" class="primary" hidden>
               Start next deck
@@ -605,7 +638,7 @@
               only when it has one unambiguous match.</small
             >
           </div>
-          <div class="drop">
+          <div class="drop" hidden>
             <label for="screenshotsFolder"
               >3. Screenshots folder (optional fallback)</label
             ><input
@@ -660,8 +693,8 @@
         </div>
         <div class="modalbody">
           <p id="restoreBackupIntro">
-            Select the progress backup JSON. You may also select the screenshots
-            folder now so screenshot images are available immediately.
+            Select the review workspace JSON. Tolgee screenshot links load
+            automatically when they are available.
           </p>
           <div class="drop">
             <label for="restoreBackupFile" id="restoreBackupFileLabel"
@@ -672,8 +705,12 @@
               id="restoreBackupFile"
               accept=".json,application/json"
             />
+            <button type="button" id="nativeRestoreBackupPicker" hidden>
+              Choose review workspace JSON
+            </button>
+            <small id="nativeRestoreBackupName" hidden></small>
           </div>
-          <div class="drop">
+          <div class="drop" hidden>
             <label for="restoreScreenshotsFolder" id="restoreScreenshotsLabel"
               >Screenshots folder (optional)</label
             >
@@ -711,20 +748,6 @@
         </div>
         <div class="modalbody">
           <p id="editMeta"></p>
-          <div
-            style="
-              display: flex;
-              gap: 8px;
-              flex-wrap: wrap;
-              margin-bottom: 10px;
-            "
-          >
-            <button type="button" id="editFromProposal">
-              Start from proposal</button
-            ><button type="button" id="editFromOriginal">
-              Start from original translation
-            </button>
-          </div>
           <label class="editlabel" for="editText"
             >Final target translation to export</label
           ><textarea id="editText" class="editarea"></textarea>
@@ -783,9 +806,8 @@
             </div>
             </div>
           </section>
-          <p style="font-size: 12px; margin: 8px 0 0">
-            Choose either starting point, then edit the text above. Saving sets
-            the final target translation to your edited text.
+          <p id="editKeyboardHint" style="font-size: 12px; margin: 8px 0 0">
+            Press Enter to save. Use Shift+Enter to insert a new line.
           </p>
         </div>
         <div class="modalfoot">
@@ -902,6 +924,24 @@
     </div>
     <div
       class="modalbg"
+      id="mobileFiltersModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mobileFiltersTitle"
+    >
+      <div class="modal mobile-filters-modal">
+        <div class="modalhead">
+          <h2 id="mobileFiltersTitle">Search &amp; filters</h2>
+          <button id="closeMobileFilters" aria-label="Close filters">✕</button>
+        </div>
+        <div class="modalbody" id="mobileFiltersHost"></div>
+        <div class="modalfoot">
+          <button class="primary" id="applyMobileFilters">Show results</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="modalbg"
       id="contextModal"
       role="dialog"
       aria-modal="true"
@@ -933,6 +973,9 @@
             >›</button>
             <div id="contextProfileCounter" class="context-profile-counter">1 / 1</div>
           </div>
+          <div id="contextProfileNoScreenshot" class="screenshot-missing" hidden>
+            No screenshot for this key.
+          </div>
           <h3 id="contextProfileBioTitle" class="context-profile-bio-title">Context</h3>
           <div id="contextModalText" class="context-modal-text" dir="auto"></div>
           <div id="contextModalMeta" class="context-modal-meta"></div>
@@ -955,7 +998,7 @@
           <button id="closeScreenshot" aria-label="Close screenshot">✕</button>
         </div>
         <div class="modalbody">
-          <div class="screenshot-stage">
+          <div id="screenshotStage" class="screenshot-stage">
             <button
               type="button"
               id="previousScreenshot"
@@ -983,6 +1026,9 @@
           <div id="screenshotModalCounter" class="screenshot-modal-counter">
             1 / 1
           </div>
+          <div id="screenshotModalUnavailable" class="screenshot-missing" hidden>
+            No screenshot for this key.
+          </div>
         </div>
         <div class="modalfoot">
           <button id="closeScreenshotBottom">Close</button>
@@ -1006,9 +1052,127 @@
       accept="application/json,.json"
       aria-label="Choose final transfer JSON"
     />
+    <div
+      class="modalbg"
+      id="cloudAuthModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cloudAuthTitle"
+    >
+      <div class="modal cloud-auth-modal">
+        <div class="modalhead">
+          <h2 id="cloudAuthTitle">uTranslate cloud account</h2>
+          <button id="closeCloudAuth" aria-label="Close account dialog">✕</button>
+        </div>
+        <form id="cloudLoginForm" autocomplete="on">
+          <div class="modalbody">
+            <div id="cloudSignedOutView">
+              <p>Sign in to synchronize review work between your devices.</p>
+              <label class="cloud-field"><span>Email</span>
+                <input id="cloudEmail" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+              </label>
+              <label class="cloud-field"><span>Password</span>
+                <span class="cloud-password-control">
+                  <input id="cloudPassword" name="password" type="password" autocomplete="current-password" required />
+                  <button type="button" id="toggleCloudPassword" class="password-visibility" aria-label="Show password" title="Show password">👁</button>
+                </span>
+              </label>
+            </div>
+            <div id="cloudSignedInView" hidden>
+              <p>Signed in as <strong id="cloudAccountEmail"></strong></p>
+              <p>Role: <strong id="cloudAccountRole">reviewer</strong></p>
+            </div>
+            <div id="cloudAuthError" class="modal-error" role="alert"></div>
+          </div>
+          <div class="modalfoot">
+            <button type="button" id="cloudLogout" class="danger-utility" hidden>Sign out</button>
+            <button type="submit" id="cloudLogin" class="primary">Sign in</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div
+      class="modalbg"
+      id="cloudProjectsModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cloudProjectsTitle"
+    >
+      <div class="modal cloud-list-modal">
+        <div class="modalhead">
+          <h2 id="cloudProjectsTitle">Team projects</h2>
+          <button id="closeCloudProjects" aria-label="Close cloud projects">✕</button>
+        </div>
+        <div class="modalbody">
+          <p class="cloud-list-intro">See team progress and continue a project assigned to you.</p>
+          <div class="cloud-team-toolbar">
+            <div class="cloud-admin-summary" id="cloudProjectsSummary"></div>
+            <label>Target language
+              <select id="cloudTargetFilter">
+                <option value="">All target languages</option>
+              </select>
+            </label>
+          </div>
+          <div id="cloudProjectsList" class="cloud-project-list"></div>
+          <div id="cloudProjectsError" class="modal-error" role="alert"></div>
+        </div>
+        <div class="modalfoot">
+          <button id="refreshCloudProjects">Refresh</button>
+          <button id="closeCloudProjectsBottom">Close</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="modalbg"
+      id="cloudAdminModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cloudAdminTitle"
+    >
+      <div class="modal cloud-list-modal cloud-admin-modal">
+        <div class="modalhead">
+          <h2 id="cloudAdminTitle">Admin dashboard</h2>
+          <button id="closeCloudAdmin" aria-label="Close admin dashboard">✕</button>
+        </div>
+        <div class="modalbody">
+          <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
+          <div id="cloudAdminList" class="cloud-project-list"></div>
+          <div id="cloudAdminError" class="modal-error" role="alert"></div>
+        </div>
+        <div class="modalfoot">
+          <button id="adminUploadProject">Upload project workspace</button>
+          <button id="refreshCloudAdmin">Refresh</button>
+          <button id="closeCloudAdminBottom">Close</button>
+        </div>
+      </div>
+    </div>
+    <div
+      class="modalbg"
+      id="cloudAssignmentsModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cloudAssignmentsTitle"
+    >
+      <div class="modal cloud-auth-modal">
+        <div class="modalhead">
+          <h2 id="cloudAssignmentsTitle">Assign reviewers</h2>
+          <button id="closeCloudAssignments" aria-label="Close reviewer assignments">✕</button>
+        </div>
+        <div class="modalbody">
+          <p>Select up to three reviewers total. The project creator remains assigned.</p>
+          <div id="cloudAssignmentsList" class="cloud-assignment-list"></div>
+          <div id="cloudAssignmentsError" class="modal-error" role="alert"></div>
+        </div>
+        <div class="modalfoot">
+          <button id="cancelCloudAssignments">Cancel</button>
+          <button id="saveCloudAssignments" class="primary">Save assignments</button>
+        </div>
+      </div>
+    </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="./icu-bundle.js"></script>
     <script src="./native-bridge-bundle.js"></script>
+    <script src="./cloud-sync-bundle.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>

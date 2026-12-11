@@ -1,6 +1,9 @@
 // ULearning Translation Review Desk v39 — Arabic RTL previews with multi-rule ICU editing
       "use strict";
       const $ = (id) => document.getElementById(id);
+      const nativeApp = window.UTranslateNative?.isNative === true;
+      const cloudClient = window.UTranslateCloud?.client || null;
+      document.documentElement.classList.toggle("native-app", nativeApp);
       const logClientError = (context, error) =>
         console.error(`[uTranslate] ${context}`, error);
       window.addEventListener("error", (event) =>
@@ -58,6 +61,40 @@
             })[c],
         );
       const clone = (x) => JSON.parse(JSON.stringify(x));
+      function screenshotImageUrl(screenshot, { preferThumbnail = false } = {}) {
+        if (!screenshot || typeof screenshot !== "object") return "";
+        const candidates = preferThumbnail
+          ? [
+              screenshot.thumbnail_url,
+              screenshot.thumbnailUrl,
+              screenshot.middle_sized_url,
+              screenshot.middleSizedUrl,
+              screenshot.remote_file_url,
+              screenshot.file_url,
+              screenshot.fileUrl,
+              screenshot._previewDataUrl,
+            ]
+          : [
+              screenshot.remote_file_url,
+              screenshot.file_url,
+              screenshot.fileUrl,
+              screenshot.middle_sized_url,
+              screenshot.middleSizedUrl,
+              screenshot.thumbnail_url,
+              screenshot.thumbnailUrl,
+              screenshot._previewDataUrl,
+            ];
+        const value = candidates.find(
+          (candidate) =>
+            typeof candidate === "string" && candidate.trim().length > 0,
+        );
+        return value ? value.trim() : "";
+      }
+      function noScreenshotMessage() {
+        return languageConfig.toolLanguage === "zh"
+          ? "此键没有截图。"
+          : "No screenshot for this key.";
+      }
       const ICU = window.UTranslateICU;
       if (!ICU)
         throw Error("The embedded ICU validation library could not be loaded.");
@@ -380,6 +417,34 @@
         setupScreenshotsHandled = false,
         icuRawVisible = new Set(),
          replacementGlossary = storedReplacementGlossary();
+      let cloudUser = null,
+        cloudProfile = null,
+        cloudRole = "reviewer",
+        cloudWorkspaceId = null,
+        cloudWorkspaceKey = null,
+        cloudWorkspaceVersion = null,
+        cloudWorkspaceOwnerId = null,
+        cloudBlockedWorkspaceKey = null,
+        restoredCloudLink = null,
+        cloudHydrating = false,
+        cloudSyncTimer = null,
+        pendingCloudSnapshot = null,
+        cloudChangeRevision = 0,
+        cloudSyncedRevision = 0,
+        teamCloudRecords = [],
+        activeAssignmentWorkspace = null,
+        cloudSyncQueue = Promise.resolve();
+      const CLOUD_DEVICE_ID_KEY = "utranslate-cloud-device-id-v1";
+      let cloudDeviceId = "";
+      try {
+        cloudDeviceId = localStorage.getItem(CLOUD_DEVICE_ID_KEY) || "";
+        if (!cloudDeviceId) {
+          cloudDeviceId = crypto.randomUUID();
+          localStorage.setItem(CLOUD_DEVICE_ID_KEY, cloudDeviceId);
+        }
+      } catch (_) {
+        cloudDeviceId = `device-${Math.random().toString(36).slice(2)}`;
+      }
       const DEFAULT_ICU_PREVIEW_VALUE = 6;
       const icuPreviewValuesByRow = new Map();
       function rowIcuPreviewValues(row) {
@@ -399,6 +464,7 @@
       let mobileDeckGesture = null;
       let suppressMobileDeckClickUntil = 0;
       let pendingMobileExport = null;
+      let nativeRestoreBackupSelection = null;
       let languageConfig = {
         baseCode: "zh",
         targetCode: "en",
@@ -461,8 +527,14 @@
       function normalizePersistedRow(row) {
         if (!row || typeof row !== "object") return row;
         const hasCurrentHumanEdit = row.decision === "edited";
+        const hasImportedProposal =
+          row._proposalImported === true ||
+          (typeof row.proposal === "string" && row.proposal.trim() !== "");
         return {
           ...row,
+          // Combined proposal workspaces do not need to serialize this internal
+          // marker. Infer it from their proposal value when they are opened.
+          _proposalImported: hasImportedProposal,
           _originalIsPlural:
             typeof row._originalIsPlural === "boolean"
               ? row._originalIsPlural
@@ -642,14 +714,14 @@
         en: {
           setupTitle: "Prepare your review workspace",
           setupIntro:
-            "Choose the source language, target language, and interface language first. Then open one review workspace, add screenshots if available, and choose where progress should be saved.",
+            "Choose the source language, target language, and interface language first. Then open one review workspace and choose where progress should be saved. Tolgee screenshot links load automatically.",
           configTitle: "1. Choose languages",
           baseLabel: "Base / source language",
           targetLabel: "Target / translation language",
           uiLabel: "Tool interface language",
           importTitle: "2. Open your review workspace",
           importDesc:
-            "Open one combined workspace JSON to start a new review or resume existing work. Screenshots are optional and can be selected separately.",
+            "Open one combined workspace JSON to start a new review or resume existing work. Tolgee screenshot links load automatically when available.",
           importJson: "Import original + proposal JSON",
           restore: "Open review workspace",
           legacyImportSummary: "Legacy two-file import",
@@ -704,7 +776,7 @@
           attentionGroup: "Attention",
           restoreTitle: "Open review workspace",
           restoreIntro:
-            "Select a new proposal workspace, progress backup, or final-transfer JSON. You may also select the screenshots folder now so images are available immediately.",
+            "Select a new proposal workspace, progress backup, or final-transfer JSON. Tolgee screenshot links load automatically when available.",
           restoreFile: "Review workspace JSON (required)",
           restoreScreenshots: "Screenshots folder (optional)",
           restoreScreenshotsHelp:
@@ -715,7 +787,7 @@
           medium: "Medium (70–89)",
           high: "High (90–100)",
           none: "No estimate",
-          clarification: "Human clarification needed",
+          clarification: "Needs human clarification",
           unable: "Unable to translate",
           sourceOrder: "Source order",
           keySort: "Key A–Z",
@@ -762,7 +834,7 @@
             "Compare the source, existing translation, and proposal. Accept, reject, or edit each suggestion. Export one final file for handoff; Generate final package creates the final JSON and matching report.",
           exportTarget: "Export target-language update JSON",
           setupFootnote:
-            "Your data stays in this browser and the local folder you choose. The tool does not connect to Tolgee or call an AI service.",
+            "Signed-in workspaces synchronize online. Download backup remains available for manual handoff and recovery. The tool does not connect directly to Tolgee or call an AI service.",
           setupEyebrow: "FIRST-TIME WORKSPACE SETUP",
           languageHint:
             "Choose the languages before importing. These settings label the source and target correctly and determine the target language in the update export. They do not translate content.",
@@ -773,14 +845,14 @@
         zh: {
           setupTitle: "准备翻译审核工作区",
           setupIntro:
-            "请先选择源语言、目标语言和工具界面语言，然后打开一个审核工作区、按需加载截图，并选择进度保存位置。",
+            "请先选择源语言、目标语言和工具界面语言，然后打开一个审核工作区并选择进度保存位置。Tolgee 截图链接会自动加载。",
           configTitle: "1. 选择语言",
           baseLabel: "基础语言 / 源语言",
           targetLabel: "目标语言 / 待翻译语言",
           uiLabel: "工具界面语言",
           importTitle: "2. 打开审核工作区",
           importDesc:
-            "打开一个合并的工作区 JSON，可开始新的审核或继续已有进度。截图为可选项，可单独选择。",
+            "打开一个合并的工作区 JSON，可开始新的审核或继续已有进度。可用的 Tolgee 截图链接会自动加载。",
           importJson: "导入原始 JSON + 提案 JSON",
           restore: "打开审核工作区",
           legacyImportSummary: "旧版双文件导入",
@@ -835,7 +907,7 @@
           attentionGroup: "需要关注",
           restoreTitle: "打开审核工作区",
           restoreIntro:
-            "请选择新的提案工作区、进度备份或最终交接 JSON。也可以同时选择截图文件夹，以便立即查看图片。",
+            "请选择新的提案工作区、进度备份或最终交接 JSON。可用的 Tolgee 截图链接会自动加载。",
           restoreFile: "审核工作区 JSON（必需）",
           restoreScreenshots: "截图文件夹（可选）",
           restoreScreenshotsHelp:
@@ -893,7 +965,7 @@
             "对照源文本、现有译文和提案。逐条接受、拒绝或编辑建议，然后导出单个最终交接文件；“生成最终包”会创建最终 JSON 和匹配的审核报告。",
           exportTarget: "导出目标语言更新 JSON",
           setupFootnote:
-            "数据保存在当前浏览器和您选择的本地文件夹中。本工具不会连接 Tolgee，也不会调用 AI 服务。",
+            "登录后的工作区会在线同步。“下载备份”仍可用于手动交接和恢复。本工具不会直接连接 Tolgee，也不会调用 AI 服务。",
           setupEyebrow: "首次工作区设置",
           languageHint:
             "请在导入前选择语言。这些设置用于正确标记源文本和目标译文，并决定更新导出中的目标语言；不会自动翻译内容。",
@@ -972,6 +1044,12 @@
         const mobileNavToggle = $("mobileNavToggle");
         if (mobileNavToggle)
           mobileNavToggle.textContent = zh ? "审核视图" : "Review views";
+        if ($("mobileFiltersButton"))
+          $("mobileFiltersButton").textContent = zh ? "搜索和筛选" : "Search & filters";
+        if ($("mobileFiltersTitle"))
+          $("mobileFiltersTitle").textContent = zh ? "搜索和筛选" : "Search & filters";
+        if ($("applyMobileFilters"))
+          $("applyMobileFilters").textContent = zh ? "显示结果" : "Show results";
         const liveLanguage = $("liveToolLanguage");
         if (liveLanguage) liveLanguage.value = languageConfig.toolLanguage;
         const navMap = {
@@ -982,6 +1060,7 @@
           unchanged: "unchanged",
           checkedUnchanged: "checkedUnchanged",
           reviewed: "reviewed",
+          clarification: "clarification",
           untranslatable: "untranslatable",
           all: "all",
           doubleToCheck: "doubleToCheck",
@@ -1074,11 +1153,6 @@
         });
         text("selectAllSearchScopes", "selectAllSearch");
         updateSearchScopeCaption();
-        const clarificationToggle = document.querySelector(
-          ".clarification-control",
-        );
-        if (clarificationToggle)
-          setTrailingText(clarificationToggle, tr("clarification"));
         for (const id of [
           "firstPage",
           "prevPage",
@@ -1109,11 +1183,15 @@
         );
         text("loadFiles", zh ? "导入所选文件" : "Import selected file(s)");
         text("cancelModal", "cancel");
-        text("editFromProposal", "fromProposal");
-        text("editFromOriginal", "fromOriginal");
         text("saveEdit", "saveEdit");
         text("cancelEdit", "cancel");
         text("closeEdit", zh ? "✕" : "✕");
+        text(
+          "editKeyboardHint",
+          zh
+            ? "按 Enter 保存；按 Shift+Enter 插入换行。"
+            : "Press Enter to save. Use Shift+Enter to insert a new line.",
+        );
         updateIcuToolsVisibility();
         text("icuToolsTitle", zh ? "ICU 规则工具" : "ICU rule tools");
         text(
@@ -1204,14 +1282,14 @@
         if (sideboxes.length) {
           if (zh) {
             sideboxes[0].innerHTML =
-              "<b>安全交接流程</b>1. 打开合并的审核工作区 JSON。<br>2. 如有截图，请添加截图文件夹。<br>3. 逐条审核。<br>4. 导出并分享单个最终文件。<br>5. 使用“生成最终包”创建最终 JSON 和审核报告。<br><br>此 HTML 工具不会调用 AI/API，也不使用 Tolgee 凭据。";
+              "<b>安全交接流程</b>1. 打开合并的审核工作区 JSON。<br>2. Tolgee 截图链接会自动加载。<br>3. 逐条审核。<br>4. 导出并分享单个最终文件。<br>5. 使用“生成最终包”创建最终 JSON 和审核报告。<br><br>此 HTML 工具不会调用 AI/API，也不使用 Tolgee 凭据。";
             sideboxes[1].innerHTML =
-              "<b>本地保存进度</b>自动保存到当前浏览器。可选文件自动保存会将 save/{项目名称}_{项目ID}.json 写在工具旁边。切换设备或清除浏览器数据前，请先下载备份。";
+              "<b>在线同步 + 手动备份</b>登录后的项目会同步到团队工作区并可跨设备继续。仍可随时下载手动备份。";
           } else {
             sideboxes[0].innerHTML =
-              "<b>Safe hand-off workflow</b>1. Open the combined review workspace JSON.<br>2. Add the screenshots folder if available.<br>3. Decide page by page.<br>4. Export and share the single final file.<br>5. Use Generate final package to create the final JSON and review report.<br><br>No AI/API calls or Tolgee credentials are used in this HTML file.";
+              "<b>Safe hand-off workflow</b>1. Open the combined review workspace JSON.<br>2. Tolgee screenshot links load automatically.<br>3. Decide page by page.<br>4. Export and share the single final file.<br>5. Use Generate final package to create the final JSON and review report.<br><br>No AI/API calls or Tolgee credentials are used in this HTML file.";
             sideboxes[1].innerHTML =
-              "<b>Progress is local</b>Auto-saves in this browser profile. Optional file autosave writes save/{project-name}_{project-id}.json beside the tool. Download a progress backup before switching devices or clearing browser data.";
+              "<b>Online sync + manual backup</b>Signed-in projects synchronize to the team workspace and can continue across devices. Manual backup downloads remain available.";
           }
         }
         const brandText = document.querySelector(".brand .brand-text");
@@ -1563,15 +1641,337 @@
           pageByView: { ...pageByView, [currentView]: page },
           pageSize: $("pageSize").value,
           languageConfig,
+          workflowMode: doubleCheckMode ? "double_check" : "review",
+          cloud_sync: cloudWorkspaceId
+            ? {
+                workspace_id: cloudWorkspaceId,
+                workspace_key: cloudWorkspaceKey,
+                owner_user_id: cloudWorkspaceOwnerId,
+                sync_version: cloudWorkspaceVersion,
+              }
+            : null,
           screenshot_images_included: false,
           screenshot_restore_note:
-            "Screenshot metadata is preserved. Reselect the screenshot folder to view images.",
+            "Tolgee screenshot URLs are preserved and load automatically when available.",
         };
         if (backup) {
           snapshot.backup_schema_version = 1;
           snapshot.backed_up_at = new Date().toISOString();
         } else snapshot.savedAt = new Date().toISOString();
         return snapshot;
+      }
+      function currentCloudWorkspaceKey() {
+        if (!tolgee?.project?.id) return null;
+        const base = languageConfig.baseTag || languageConfig.baseCode || "base";
+        const target = languageConfig.targetTag || languageConfig.targetCode || "target";
+        const mode = doubleCheckMode ? "double_check" : "review";
+        return `${tolgee.project.id}:${base}:${target}:${mode}`;
+      }
+      function workspaceProgressSummary() {
+        const total = rows.length;
+        const unable = rows.filter((row) => row?.unable_to_translate === true).length;
+        if (doubleCheckMode) {
+          const pending = rows.filter(
+            (row) => !row.doubleChecked && !row.unable_to_translate,
+          ).length;
+          const completed = rows.filter(
+            (row) => row.doubleChecked && !row.unable_to_translate,
+          ).length;
+          return {
+            total_entries: total,
+            completed_entries: completed,
+            pending_entries: pending,
+            unable_to_translate_entries: unable,
+            unchecked_unchanged_entries: 0,
+          };
+        }
+        const pending = rows.filter(
+          (row) =>
+            statusOf(row) === "pending" &&
+            differs(row) &&
+            !row.unable_to_translate,
+        ).length;
+        const unchecked = rows.filter(isUncheckedUnchangedProposal).length;
+        return {
+          total_entries: total,
+          completed_entries: Math.max(0, total - pending - unchecked - unable),
+          pending_entries: pending,
+          unable_to_translate_entries: unable,
+          unchecked_unchanged_entries: unchecked,
+        };
+      }
+      function setCloudStatus(message, kind = "") {
+        [$("cloudSyncStatus"), $("setupCloudStatus")].forEach((element) => {
+          if (!element) return;
+          element.textContent = message;
+          element.title = message;
+          element.className =
+            "cloud-status" +
+            (element.id === "cloudSyncStatus" ? " top-cloud-status" : "") +
+            (kind ? ` ${kind}` : "");
+        });
+      }
+      function updateCloudControls() {
+        const signedIn = !!cloudUser;
+        const admin = signedIn && cloudRole === "admin";
+        [$("setupCloudAccount"), $("cloudAccountTop")].forEach((button) => {
+          if (!button) return;
+          button.textContent = signedIn
+            ? cloudProfile?.display_name || cloudUser.email || "Account"
+            : "Sign in";
+        });
+        [$("setupCloudProjects"), $("cloudProjectsTop")].forEach((button) => {
+          if (button) button.hidden = !signedIn;
+        });
+        [$("setupAdminDashboard"), $("cloudAdminTop")].forEach((button) => {
+          if (button) button.hidden = !admin;
+        });
+        $("cloudSignedOutView").hidden = signedIn;
+        $("cloudSignedInView").hidden = !signedIn;
+        $("cloudLogin").hidden = signedIn;
+        $("cloudLogout").hidden = !signedIn;
+        if (signedIn) {
+          $("cloudAccountEmail").textContent = cloudUser.email || "—";
+          $("cloudAccountRole").textContent = cloudRole;
+        }
+        if (!cloudClient) setCloudStatus("Cloud unavailable", "error");
+        else if (!signedIn) setCloudStatus("Cloud offline");
+        else if (!tolgee) setCloudStatus("Signed in", "ok");
+      }
+      async function loadCloudIdentity(user) {
+        cloudUser = user || null;
+        cloudProfile = null;
+        cloudRole = "reviewer";
+        if (!cloudUser || !cloudClient) {
+          cloudWorkspaceId = null;
+          cloudWorkspaceKey = null;
+          cloudWorkspaceVersion = null;
+          cloudWorkspaceOwnerId = null;
+          cloudBlockedWorkspaceKey = null;
+          cloudChangeRevision = 0;
+          cloudSyncedRevision = 0;
+          updateCloudControls();
+          return;
+        }
+        const [profileResult, roleResult] = await Promise.all([
+          cloudClient
+            .from("profiles")
+            .select("id,email,display_name")
+            .eq("id", cloudUser.id)
+            .maybeSingle(),
+          cloudClient
+            .from("user_roles")
+            .select("role")
+            .eq("user_id", cloudUser.id)
+            .maybeSingle(),
+        ]);
+        if (profileResult.error) logClientError("Cloud profile lookup failed", profileResult.error);
+        if (roleResult.error) logClientError("Cloud role lookup failed", roleResult.error);
+        cloudProfile = profileResult.data || null;
+        cloudRole = roleResult.data?.role === "admin" ? "admin" : "reviewer";
+        let restoredMembership = false;
+        if (
+          restoredCloudLink?.workspace_id &&
+          restoredCloudLink.owner_user_id !== cloudUser.id &&
+          cloudRole !== "admin"
+        ) {
+          const membership = await cloudClient
+            .from("review_workspace_members")
+            .select("workspace_id")
+            .eq("workspace_id", restoredCloudLink.workspace_id)
+            .eq("user_id", cloudUser.id)
+            .maybeSingle();
+          restoredMembership = !!membership.data;
+        }
+        if (
+          restoredCloudLink?.workspace_id &&
+          (restoredCloudLink.owner_user_id === cloudUser.id ||
+            cloudRole === "admin" ||
+            restoredMembership)
+        ) {
+          cloudWorkspaceId = restoredCloudLink.workspace_id;
+          cloudWorkspaceKey = restoredCloudLink.workspace_key || currentCloudWorkspaceKey();
+          cloudWorkspaceVersion = restoredCloudLink.sync_version ?? null;
+          cloudWorkspaceOwnerId = restoredCloudLink.owner_user_id || cloudUser.id;
+        }
+        updateCloudControls();
+        if (tolgee) queueCloudSync(workspaceSnapshot({ backup: true }));
+      }
+      async function initializeCloud() {
+        if (!cloudClient) {
+          updateCloudControls();
+          return;
+        }
+        try {
+          const { data, error } = await cloudClient.auth.getSession();
+          if (error) throw error;
+          await loadCloudIdentity(data.session?.user || null);
+          cloudClient.auth.onAuthStateChange((_event, session) => {
+            setTimeout(() => {
+              loadCloudIdentity(session?.user || null).catch((error) => {
+                logClientError("Cloud account refresh failed", error);
+                setCloudStatus("Cloud account error", "error");
+              });
+            }, 0);
+          });
+        } catch (error) {
+          logClientError("Cloud initialization failed", error);
+          setCloudStatus("Cloud connection failed", "error");
+        }
+      }
+      function queueCloudSync(snapshot = null) {
+        if (!cloudClient || !cloudUser || !tolgee || cloudHydrating) return;
+        if (cloudBlockedWorkspaceKey === currentCloudWorkspaceKey()) {
+          setCloudStatus("Cloud conflict · open team projects", "conflict");
+          return;
+        }
+        const revision = ++cloudChangeRevision;
+        pendingCloudSnapshot = {
+          snapshot: snapshot || workspaceSnapshot({ backup: true }),
+          revision,
+        };
+        clearTimeout(cloudSyncTimer);
+        setCloudStatus("Cloud sync pending", "syncing");
+        cloudSyncTimer = setTimeout(() => {
+          cloudSyncTimer = null;
+          const next = pendingCloudSnapshot;
+          pendingCloudSnapshot = null;
+          if (!next) return;
+          cloudSyncQueue = cloudSyncQueue
+            .then(() =>
+              syncWorkspaceToCloud(next.snapshot, next.revision),
+            )
+            .catch((error) => {
+              logClientError("Cloud autosave failed", error);
+              setCloudStatus("Cloud sync failed", "error");
+            });
+        }, 700);
+      }
+      function cloudWorkspaceNeedsSync() {
+        return Boolean(
+          tolgee &&
+            cloudUser &&
+            (!cloudWorkspaceId ||
+              pendingCloudSnapshot ||
+              cloudChangeRevision > cloudSyncedRevision),
+        );
+      }
+      function markCloudRevisionSynced(revision) {
+        if (Number.isFinite(revision))
+          cloudSyncedRevision = Math.max(cloudSyncedRevision, revision);
+        if (cloudWorkspaceNeedsSync())
+          setCloudStatus("Cloud sync pending", "syncing");
+        else setCloudStatus(`Synced ${new Date().toLocaleTimeString()}`, "ok");
+      }
+      async function syncWorkspaceToCloud(
+        snapshot,
+        revision = cloudChangeRevision,
+      ) {
+        if (!cloudClient || !cloudUser || !snapshot?.tolgee) return;
+        const nextKey = currentCloudWorkspaceKey();
+        if (!nextKey) return;
+        if (cloudWorkspaceKey && cloudWorkspaceKey !== nextKey) {
+          cloudWorkspaceId = null;
+          cloudWorkspaceVersion = null;
+          cloudWorkspaceOwnerId = null;
+          cloudBlockedWorkspaceKey = null;
+        }
+        cloudWorkspaceKey = nextKey;
+        setCloudStatus("Syncing…", "syncing");
+        const progress = workspaceProgressSummary();
+        const project = tolgee.project || {};
+        const record = {
+          workspace_key: nextKey,
+          project_id: String(project.id ?? ""),
+          project_name: project.name || `Project ${project.id ?? ""}`,
+          base_language_tag: languageConfig.baseTag || languageConfig.baseCode,
+          target_language_tag: languageConfig.targetTag || languageConfig.targetCode,
+          workflow_mode: doubleCheckMode ? "double_check" : "review",
+          workspace_data: snapshot,
+          ...progress,
+          last_device_id: cloudDeviceId,
+          client_updated_at: new Date().toISOString(),
+        };
+        if (!cloudWorkspaceId) {
+          const summaries = await cloudClient.rpc("list_team_workspace_summaries");
+          if (summaries.error) throw summaries.error;
+          const identityMatches = (summaries.data || []).filter(
+            (item) =>
+              String(item.project_id) === String(record.project_id) &&
+              String(item.project_name || "").toLocaleLowerCase() ===
+                String(record.project_name || "").toLocaleLowerCase() &&
+              String(item.target_language_tag || "") ===
+                String(record.target_language_tag || ""),
+          );
+          if (identityMatches.length > 1)
+            throw Error(
+              "Multiple cloud projects have the same project ID, name, and target language. Ask the admin to resolve the duplicates before replacing anything.",
+            );
+          const existing = identityMatches[0] || null;
+          if (existing) {
+            if (!existing.can_edit && cloudRole !== "admin") {
+              cloudBlockedWorkspaceKey = nextKey;
+              setCloudStatus("Project assigned to another reviewer", "conflict");
+              notify(
+                "This project already exists in the team workspace, but you are not an assigned reviewer. Contact the admin to be assigned before continuing it.",
+                11000,
+              );
+              return;
+            }
+            const replace = confirm(
+              `A cloud project already exists with the same project ID (${record.project_id}), name (${record.project_name}), and target language (${record.target_language_tag}).\n\nReplace its cloud workspace with the JSON you just opened? This cannot be undone from the app.\n\nChoose Cancel to keep the existing cloud project unchanged.`,
+            );
+            if (!replace) {
+              cloudBlockedWorkspaceKey = nextKey;
+              setCloudStatus("Cloud replacement cancelled", "conflict");
+              return;
+            }
+            cloudWorkspaceId = existing.id;
+            cloudWorkspaceVersion = existing.sync_version;
+            cloudWorkspaceOwnerId = existing.user_id;
+            cloudWorkspaceKey = existing.workspace_key || nextKey;
+          }
+          if (!cloudWorkspaceId) {
+            const inserted = await cloudClient
+              .from("review_workspaces")
+              .insert({ ...record, user_id: cloudUser.id })
+              .select("id,user_id,sync_version,updated_at")
+              .single();
+            if (inserted.error) throw inserted.error;
+            cloudWorkspaceId = inserted.data.id;
+            cloudWorkspaceVersion = inserted.data.sync_version;
+            cloudWorkspaceOwnerId = inserted.data.user_id;
+            cloudBlockedWorkspaceKey = null;
+            markCloudRevisionSynced(revision);
+            return;
+          }
+        }
+        {
+          let request = cloudClient
+            .from("review_workspaces")
+            .update(record)
+            .eq("id", cloudWorkspaceId);
+          if (cloudWorkspaceVersion != null)
+            request = request.eq("sync_version", cloudWorkspaceVersion);
+          const updated = await request
+            .select("id,user_id,sync_version,updated_at")
+            .maybeSingle();
+          if (updated.error) throw updated.error;
+          if (!updated.data) {
+            cloudBlockedWorkspaceKey = nextKey;
+            setCloudStatus("Cloud conflict", "conflict");
+            notify(
+              "Cloud sync stopped because this project changed on another device. Open Cloud projects to load the newest copy before continuing.",
+              10000,
+            );
+            return;
+          }
+          cloudWorkspaceVersion = updated.data.sync_version;
+          cloudWorkspaceOwnerId = updated.data.user_id;
+          cloudWorkspaceKey = nextKey;
+          cloudBlockedWorkspaceKey = null;
+        }
+        markCloudRevisionSynced(revision);
       }
       async function persist() {
         const persistedRows = rowsWithoutScreenshotImages();
@@ -1607,7 +2007,31 @@
             } catch (_) {}
           }
           saveResult.browserSaved = browserSaved;
-          if (autosaveFileHandle && tolgee) {
+          if (
+            window.UTranslateNative?.isNative === true &&
+            typeof window.UTranslateNative.autosaveJson === "function" &&
+            tolgee
+          ) {
+            try {
+              await window.UTranslateNative.autosaveJson(
+                autosaveFilename(),
+                JSON.stringify(backupPayload, null, 2),
+              );
+              saveResult.fileSaved = true;
+              lastSavedAt = new Date();
+              setAutosaveStatus(
+                `Saved automatically on this device at ${lastSavedAt.toLocaleTimeString()}`,
+                "ok",
+              );
+            } catch (e) {
+              logClientError("Native autosave failed", e);
+              saveResult.fileError = e.message || "device storage error";
+              setAutosaveStatus(
+                `Device autosave failed: ${saveResult.fileError}. App-local recovery may still be available; download a backup.`,
+                "error",
+              );
+            }
+          } else if (autosaveFileHandle && tolgee) {
             try {
               let permission = await autosaveFileHandle.queryPermission({
                 mode: "readwrite",
@@ -1687,6 +2111,7 @@
               );
             }
           }
+          if (backupPayload && !cloudHydrating) queueCloudSync(backupPayload);
           if (!browserSaved && !autosaveDirectoryHandle && !autosaveFileHandle)
             notify("Auto-save failed. Download a progress backup now.");
         });
@@ -2275,7 +2700,6 @@
           query: $("q")?.value || "",
           scopes,
           confidence: $("confidence")?.value || "any",
-          issues: $("onlyIssues")?.checked === true,
           sort: $("sort")?.value || "source",
           size: Number($("mobileDeckSize")?.value) || 10,
         });
@@ -2335,6 +2759,8 @@
               ? "← 此处不适用"
               : "← Not used here";
         }
+        $("mobileSkipButton").textContent = zh ? "暂时跳过" : "Skip for now";
+        $("mobileUnableButton").textContent = zh ? "无法翻译" : "Unable";
         const next = $("mobileNextDeck");
         next.hidden =
           !mobileDeckState.complete || allEligibleRows.length === 0;
@@ -2372,8 +2798,9 @@
         }
         updateMobileDeckBar(allEligibleRows);
         if (mobileDeckState.complete) return [];
-        const active = findRow(mobileDeckState.identities[0]);
-        return active ? [active] : [];
+        return mobileDeckState.identities
+          .map((identity) => findRow(identity))
+          .filter(Boolean);
       }
       function startNextMobileDeck() {
         const eligibleRows = doubleCheckMode
@@ -2525,28 +2952,22 @@
         const importScreenshotsTop = $("importScreenshotsTop");
         if (importScreenshotsTop)
           importScreenshotsTop.hidden = true;
-        const clarificationControl = $("onlyIssues")?.closest("label");
-        if (clarificationControl) {
-          clarificationControl.hidden = doubleCheckMode;
-          if (doubleCheckMode)
-            clarificationControl.style.setProperty("display", "none", "important");
-          else clarificationControl.style.removeProperty("display");
-        }
         const labels = {
           all: ["All strings", "全部字符串", "all"],
           pending: ["To be checked", "待复核", "doubleToCheck"],
           accepted: ["Checked", "已复核", "doubleChecked"],
           rejected: ["Rejected", "已拒绝", "rejected"],
+          clarification: ["Needs human clarification", "需要人工澄清", "clarification"],
           untranslatable: ["Unable to translate", "无法翻译", "untranslatable"],
         };
         document.querySelectorAll(".nav[data-view]").forEach((button) => {
           if (!button.dataset.normalView) button.dataset.normalView = button.dataset.view;
           const normalView = button.classList.contains("nav-all") ? "all" : button.dataset.normalView;
           if (!doubleCheckMode) {
-            const normalLabels = { all: "All strings", unchanged: "Unchanged proposals", checkedUnchanged: "Checked unchanged proposals", pending: "Pending review", accepted: "Accepted / edited", rejected: "Rejected", untranslatable: "Unable to translate" };
+            const normalLabels = { all: "All strings", unchanged: "Unchanged proposals", checkedUnchanged: "Checked unchanged proposals", pending: "Pending review", accepted: "Accepted / edited", rejected: "Rejected", clarification: "Needs human clarification", untranslatable: "Unable to translate" };
             button.dataset.view = normalView;
             button.classList.remove("hidden");
-            button.childNodes[0].textContent = `${languageConfig.toolLanguage === "zh" ? ({ all: "全部字符串", unchanged: "未更改提案", checkedUnchanged: "已检查的未更改提案", pending: "待审核", accepted: "已接受 / 已编辑", rejected: "已拒绝", untranslatable: "无法翻译" }[normalView] || normalLabels[normalView]) : normalLabels[normalView]} `;
+            button.childNodes[0].textContent = `${languageConfig.toolLanguage === "zh" ? ({ all: "全部字符串", unchanged: "未更改提案", checkedUnchanged: "已检查的未更改提案", pending: "待审核", accepted: "已接受 / 已编辑", rejected: "已拒绝", clarification: "需要人工澄清", untranslatable: "无法翻译" }[normalView] || normalLabels[normalView]) : normalLabels[normalView]} `;
             return;
           }
           const key = normalView === "untranslatable"
@@ -2578,6 +2999,16 @@
         const toCheck = rows.filter((r) => !r.doubleChecked && !r.unable_to_translate).length;
         const checked = rows.filter((r) => r.doubleChecked && !r.unable_to_translate).length;
         const unable = rows.filter((r) => r.unable_to_translate).length;
+        const reviewable = Math.max(0, all - unable);
+        const mobilePercent = reviewable
+          ? Math.round((checked / reviewable) * 100)
+          : 0;
+        updateMobileProgress(
+          mobilePercent,
+          languageConfig.toolLanguage === "zh"
+            ? `${checked} / ${reviewable} 条已复核`
+            : `${checked} of ${reviewable} checked`,
+        );
         const counts = { all, doubleAll: all, doubleToCheck: toCheck, doubleChecked: checked, untranslatable: unable };
         document.querySelectorAll(".nav[data-view]").forEach((button) => {
           const count = button.querySelector(".count");
@@ -2612,11 +3043,19 @@
       function hasReviewDecision(r) {
         return ["accepted", "rejected", "edited"].includes(statusOf(r));
       }
+      function updateMobileProgress(percent, text) {
+        const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+        if ($("mobileProgressPercent"))
+          $("mobileProgressPercent").textContent = `${safePercent}%`;
+        if ($("mobileProgressText"))
+          $("mobileProgressText").textContent = text || "";
+        if ($("mobileProgressLine"))
+          $("mobileProgressLine").style.width = `${safePercent}%`;
+      }
       function visibleRows() {
         let q = $("q").value.trim().toLowerCase(),
           searchScopes = selectedSearchScopes(),
-          c = $("confidence").value,
-          issues = $("onlyIssues").checked;
+          c = $("confidence").value;
         let arr = rows.filter((r) => {
           let s = statusOf(r);
           const decided = ["accepted", "rejected", "edited"].includes(s);
@@ -2661,10 +3100,11 @@
           )
             return false;
           if (currentView === "reviewed" && !hasReviewDecision(r)) return false;
+          if (currentView === "clarification" && !r.clarification_needed)
+            return false;
           if (currentView === "untranslatable" && !r.unable_to_translate)
             return false;
           if (c !== "any" && scoreBand(r) !== c) return false;
-          if (issues && !r.clarification_needed) return false;
           if (q) {
             const searchable = {
               source: r.chinese,
@@ -2798,6 +3238,9 @@
                 r.proposalExistingMismatch),
           );
           done = pool.filter(hasReviewDecision).length;
+        } else if (currentView === "clarification") {
+          pool = rows.filter((r) => r.clarification_needed);
+          done = pool.filter(hasReviewDecision).length;
         } else if (currentView === "untranslatable") {
           pool = rows.filter((r) => r.unable_to_translate);
           done = pool.filter(hasReviewDecision).length;
@@ -2816,6 +3259,12 @@
           languageConfig.toolLanguage === "zh"
             ? `${done} / ${pool.length} 条${progressVerb}`
             : `${done} of ${pool.length} ${progressVerb}`;
+        updateMobileProgress(
+          percent,
+          languageConfig.toolLanguage === "zh"
+            ? `${done} / ${pool.length} 条${progressVerb}`
+            : `${done} of ${pool.length} ${progressVerb}`,
+        );
         $("nPending").textContent = pending;
         $("nApproved").textContent = acceptedQueue;
         $("nRejected").textContent = rejectedQueue;
@@ -2828,6 +3277,9 @@
         $("nUnchanged").textContent = uncheckedUnchangedCount;
         $("nCheckedUnchanged").textContent = checkedUnchangedCount;
         if ($("nReviewed")) $("nReviewed").textContent = reviewed;
+        $("nClarification").textContent = rows.filter(
+          (r) => r.clarification_needed,
+        ).length;
         $("nUntranslatable").textContent = rows.filter(
           (r) => r.unable_to_translate,
         ).length;
@@ -2970,31 +3422,57 @@
       }
       function screenshotHTML(r) {
         const shots = Array.isArray(r.screenshots) ? r.screenshots : [];
-        if (!shots.length) return "";
+        if (!shots.length)
+          return `<div class="screenshot-missing screenshot-none">${esc(noScreenshotMessage())}</div>`;
         const ready = shots
           .map((sc, index) => ({ sc, index }))
-          .filter((x) => x.sc._previewDataUrl);
+          .filter((x) => screenshotImageUrl(x.sc));
         let html = `<div class="screenshots"><div class="screenshots-title">${esc(tr("screenshots"))} · ${shots.length}</div>`;
         if (ready.length) {
           html += `<div class="screenshot-actions"><button type="button" class="small" data-act="showScreenshot" data-key="${esc(rowIdentity(r))}" data-shot-index="${ready[0].index}">${esc(tr("showScreenshot"))}${ready.length > 1 ? ` · ${ready.length}` : ""}</button></div>`;
         }
-        if (ready.length < shots.length)
-          html += `<div class="screenshot-missing">${shots.length - ready.length} screenshot(s) have metadata but no loaded image. Select the screenshot folder during import to display them.</div>`;
+        if (!ready.length)
+          html += `<div class="screenshot-missing">${esc(noScreenshotMessage())}</div>`;
         return html + "</div>";
       }
       function renderActiveScreenshot() {
         const r = findRow(activeScreenshotKey);
         const index = activeScreenshotIndexes[activeScreenshotPosition];
         const sc = r?.screenshots?.[index];
-        if (!sc?._previewDataUrl) {
-          closeScreenshot();
+        const imageUrl = screenshotImageUrl(sc);
+        const stage = $("screenshotStage");
+        const unavailable = $("screenshotModalUnavailable");
+        const counter = $("screenshotModalCounter");
+        if (!imageUrl) {
+          if (stage) stage.hidden = true;
+          if (counter) counter.hidden = true;
+          if (unavailable) {
+            unavailable.textContent = noScreenshotMessage();
+            unavailable.hidden = false;
+          }
           return;
         }
         $("screenshotModalTitle").textContent = `${languageConfig.toolLanguage === "zh" ? "截图" : "Screenshot"} · ${r.key}`;
-        $("screenshotModalImage").src = sc._previewDataUrl;
-        $("screenshotModalImage").alt =
+        const image = $("screenshotModalImage");
+        image.onload = () => {
+          if (stage) stage.hidden = false;
+          if (counter) counter.hidden = false;
+          if (unavailable) unavailable.hidden = true;
+        };
+        image.onerror = () => {
+          image.onerror = null;
+          image.removeAttribute("src");
+          if (stage) stage.hidden = true;
+          if (counter) counter.hidden = true;
+          if (unavailable) {
+            unavailable.textContent = noScreenshotMessage();
+            unavailable.hidden = false;
+          }
+        };
+        image.src = imageUrl;
+        image.alt =
           sc.original_text || sc.filename || "Tolgee entry screenshot";
-        $("screenshotModalCounter").textContent =
+        counter.textContent =
           `${activeScreenshotPosition + 1} / ${activeScreenshotIndexes.length}`;
         $("previousScreenshot").disabled = activeScreenshotPosition === 0;
         $("nextScreenshot").disabled =
@@ -3003,14 +3481,10 @@
       function showScreenshot(key, index) {
         const r = findRow(key);
         const readyIndexes = (r?.screenshots || [])
-          .map((sc, shotIndex) => (sc?._previewDataUrl ? shotIndex : null))
+          .map((sc, shotIndex) => (screenshotImageUrl(sc) ? shotIndex : null))
           .filter((shotIndex) => shotIndex != null);
         if (!readyIndexes.length) {
-          notify(
-            languageConfig.toolLanguage === "zh"
-              ? "尚未加载此截图。请重新导入截图文件夹。"
-              : "This screenshot image has not been loaded. Re-import the screenshots folder.",
-          );
+          notify(noScreenshotMessage());
           return;
         }
         activeScreenshotKey = key;
@@ -3245,38 +3719,51 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       function decorateMobileDeckCard() {
         const list = $("list");
-        const card = list.querySelector(".item");
+        const cards = [...list.querySelectorAll(":scope > .item")];
+        const card = cards[0];
         if (!card) return;
         list.querySelector(".mobile-deck-stack")?.remove();
-        const layerCount = Math.max(0, mobileDeckState.identities.length - 1);
-        list.style.setProperty("--deck-depth", `${Math.min(layerCount, 19) * 2}px`);
-        if (layerCount) {
-          const layers = Array.from({ length: layerCount }, (_, index) => {
-            const depth = layerCount - index;
-            const offset = Math.min(depth, 19) * 2;
-            const scale = Math.max(0.92, 1 - Math.min(depth, 19) * 0.004);
-            return `<span style="transform:translateY(${offset}px) scale(${scale})"></span>`;
-          }).join("");
-          card.insertAdjacentHTML(
-            "beforebegin",
-            `<div class="mobile-deck-stack" aria-hidden="true">${layers}</div>`,
-          );
-        }
-        card.classList.add("mobile-deck-active");
+        const layerCount = Math.max(0, cards.length - 1);
+        list.style.setProperty("--deck-depth", `${Math.min(layerCount, 19) * 5}px`);
+        const activeHeight = Math.ceil(card.getBoundingClientRect().height);
+        cards.forEach((deckCard, index) => {
+          deckCard.classList.add("mobile-deck-card");
+          if (index === 0) {
+            deckCard.classList.add("mobile-deck-active");
+            deckCard.classList.remove("mobile-deck-preloaded");
+            deckCard.removeAttribute("aria-hidden");
+            deckCard.removeAttribute("inert");
+            deckCard.style.removeProperty("height");
+            deckCard.style.removeProperty("--deck-offset");
+            deckCard.style.removeProperty("--deck-scale");
+            deckCard.style.removeProperty("--deck-rotation");
+            deckCard.style.setProperty("--deck-z", String(cards.length + 2));
+            return;
+          }
+          const depth = Math.min(index, 19);
+          const rotation = (index % 2 ? 1 : -1) * Math.min(1.4, depth * 0.08);
+          deckCard.classList.remove("mobile-deck-active");
+          deckCard.classList.add("mobile-deck-preloaded");
+          deckCard.setAttribute("aria-hidden", "true");
+          deckCard.setAttribute("inert", "");
+          deckCard.style.height = `${activeHeight}px`;
+          deckCard.style.setProperty("--deck-offset", `${depth * 5}px`);
+          deckCard.style.setProperty("--deck-scale", String(Math.max(0.9, 1 - depth * 0.005)));
+          deckCard.style.setProperty("--deck-rotation", `${rotation}deg`);
+          deckCard.style.setProperty("--deck-z", String(cards.length - index));
+        });
         const zh = languageConfig.toolLanguage === "zh";
         const rejectAvailable = !doubleCheckMode && currentView === "pending";
         card.insertAdjacentHTML(
           "afterbegin",
-          `<div class="mobile-swipe-overlay accept">${esc(doubleCheckMode ? (zh ? "标记已检查" : "CHECKED") : zh ? "接受" : "ACCEPT")}</div><div class="mobile-swipe-overlay reject${rejectAvailable ? "" : " disabled"}">${esc(rejectAvailable ? (zh ? "拒绝" : "REJECT") : zh ? "不可用" : "NOT USED")}</div><div class="mobile-swipe-overlay unable">${esc(zh ? "无法翻译" : "UNABLE")}</div><div class="mobile-swipe-overlay skip">${esc(zh ? "暂时跳过" : "SKIP")}</div>`,
+          `<div class="mobile-swipe-overlay accept">${esc(doubleCheckMode ? (zh ? "标记已检查" : "CHECKED") : zh ? "接受" : "ACCEPT")}</div><div class="mobile-swipe-overlay reject${rejectAvailable ? "" : " disabled"}">${esc(rejectAvailable ? (zh ? "拒绝" : "REJECT") : zh ? "不可用" : "NOT USED")}</div>`,
         );
       }
       function mobileSwipeDirection(dx, dy, threshold = 0) {
         const ax = Math.abs(dx),
           ay = Math.abs(dy);
-        if (Math.max(ax, ay) < threshold) return "";
-        if (ax > ay * 1.15) return dx > 0 ? "right" : "left";
-        if (ay > ax * 1.15) return dy > 0 ? "down" : "up";
-        return "";
+        if (ax < threshold || ax <= ay * 1.15) return "";
+        return dx > 0 ? "right" : "left";
       }
       function resetMobileDeckCardVisual(card) {
         if (!card) return;
@@ -3332,15 +3819,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         gesture.dx = event.clientX - gesture.startX;
         gesture.dy = event.clientY - gesture.startY;
         if (Math.max(Math.abs(gesture.dx), Math.abs(gesture.dy)) < 4) return;
+        if (Math.abs(gesture.dx) <= Math.abs(gesture.dy) * 1.15) return;
         event.preventDefault();
         const angle = Math.max(-8, Math.min(8, gesture.dx / 24));
-        gesture.card.style.transform = `translate3d(${gesture.dx}px, ${gesture.dy}px, 0) rotate(${angle}deg)`;
+        gesture.card.style.transform = `translate3d(${gesture.dx}px, ${Math.min(18, Math.abs(gesture.dx) * 0.04)}px, 0) rotate(${angle}deg)`;
         const direction = mobileSwipeDirection(gesture.dx, gesture.dy, 24);
         const className = {
           right: "accept",
           left: "reject",
-          down: "unable",
-          up: "skip",
         }[direction];
         gesture.card
           .querySelectorAll(".mobile-swipe-overlay")
@@ -3357,6 +3843,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         mobileDeckGesture = null;
         const direction = mobileSwipeDirection(gesture.dx, gesture.dy, 80);
         const identity = mobileDeckCardIdentity(gesture.card);
+        const previousTop = gesture.card.getBoundingClientRect().top;
         if (!direction || !identity) {
           resetMobileDeckCardVisual(gesture.card);
           return;
@@ -3367,25 +3854,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             resetMobileDeckCardVisual(gesture.card);
             notify(
               languageConfig.toolLanguage === "zh"
-                ? "此列表没有拒绝操作。向右确认、向上跳过或向下标记为无法翻译。"
-                : "Reject is not used in this list. Swipe right to confirm, up to skip, or down for Unable to translate.",
+                ? "此列表没有拒绝操作。向右确认，或使用卡组按钮暂时跳过/标记为无法翻译。"
+                : "Reject is not used in this list. Swipe right to confirm, or use the deck buttons to skip or mark Unable.",
               5000,
             );
             return;
           }
           await throwMobileDeckCard(gesture.card, direction);
           await act(identity, "reject");
+          restoreMobileCardViewport(previousTop);
           return;
         }
         await throwMobileDeckCard(gesture.card, direction);
-        if (direction === "up") {
-          rotateMobileDeck();
-          return;
-        }
-        if (direction === "down") {
-          await act(identity, "toggleUntranslatable");
-          return;
-        }
         await act(
           identity,
           doubleCheckMode
@@ -3398,6 +3878,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           resetMobileDeckCardVisual(gesture.card);
           render();
         }
+        restoreMobileCardViewport(previousTop);
+      }
+      function restoreMobileCardViewport(previousTop) {
+        window.requestAnimationFrame(() =>
+          window.requestAnimationFrame(() => {
+            const nextCard = activeMobileDeckCard();
+            if (!nextCard) return;
+            const delta = nextCard.getBoundingClientRect().top - previousTop;
+            if (Math.abs(delta) > 1)
+              window.scrollBy({ top: delta, left: 0, behavior: "auto" });
+          }),
+        );
       }
       async function copyText(value) {
         if (navigator.clipboard && window.isSecureContext) {
@@ -3738,13 +4230,34 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           activeContextProfileIndexes[activeContextProfilePosition];
         const screenshot = row?.screenshots?.[screenshotIndex];
         const gallery = $("contextProfileGallery");
-        if (!gallery || !screenshot?._previewDataUrl) {
+        const noScreenshot = $("contextProfileNoScreenshot");
+        const imageUrl = screenshotImageUrl(screenshot);
+        if (!gallery || !imageUrl) {
           if (gallery) gallery.hidden = true;
+          if (noScreenshot) {
+            noScreenshot.textContent = noScreenshotMessage();
+            noScreenshot.hidden = false;
+          }
           return;
         }
         gallery.hidden = false;
-        $("contextProfileImage").src = screenshot._previewDataUrl;
-        $("contextProfileImage").alt =
+        if (noScreenshot) noScreenshot.hidden = true;
+        const image = $("contextProfileImage");
+        image.onload = () => {
+          gallery.hidden = false;
+          if (noScreenshot) noScreenshot.hidden = true;
+        };
+        image.onerror = () => {
+          image.onerror = null;
+          image.removeAttribute("src");
+          gallery.hidden = true;
+          if (noScreenshot) {
+            noScreenshot.textContent = noScreenshotMessage();
+            noScreenshot.hidden = false;
+          }
+        };
+        image.src = imageUrl;
+        image.alt =
           screenshot.original_text || screenshot.filename || "Entry screenshot";
         $("contextProfileCounter").textContent =
           `${activeContextProfilePosition + 1} / ${activeContextProfileIndexes.length}`;
@@ -3779,7 +4292,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         activeContextProfileKey = rowIdentity(row);
         activeContextProfileIndexes = (row.screenshots || [])
           .map((screenshot, index) =>
-            screenshot?._previewDataUrl ? index : null,
+            screenshotImageUrl(screenshot) ? index : null,
           )
           .filter((index) => index != null);
         const requestedPosition = activeContextProfileIndexes.indexOf(
@@ -4419,30 +4932,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           applyIcuEditorDirection();
         }
       });
-      $("editFromProposal").onclick = () => {
-        const r = findRow(activeEditKey);
-        if (!r) return;
-        $("editText").value = hasProposal(r) ? r.proposal : r.english;
-        if (looksLikeIcuRule($("editText").value))
-          activeIcuToolsExpanded = true;
-        updateIcuToolsVisibility();
-        showPlaceholderWarning(r, $("editText").value);
-        renderIcuBranchEditor(r, $("editText").value);
-        renderIcuPreviewValueFields($("editText").value, true);
-        applyIcuEditorDirection();
-      };
-      $("editFromOriginal").onclick = () => {
-        const r = findRow(activeEditKey);
-        if (!r) return;
-        $("editText").value = r.english;
-        if (looksLikeIcuRule($("editText").value))
-          activeIcuToolsExpanded = true;
-        updateIcuToolsVisibility();
-        showPlaceholderWarning(r, $("editText").value);
-        renderIcuBranchEditor(r, $("editText").value);
-        renderIcuPreviewValueFields($("editText").value, true);
-        applyIcuEditorDirection();
-      };
+      $("editText").addEventListener("keydown", (event) => {
+        if (
+          event.key !== "Enter" ||
+          event.shiftKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.metaKey ||
+          event.isComposing ||
+          event.keyCode === 229
+        )
+          return;
+        event.preventDefault();
+        if (!$("saveEdit").disabled) $("saveEdit").click();
+      });
       function splitIcuConnector(value) {
         const text = String(value ?? "");
         const match = text.match(
@@ -4803,6 +5306,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       $("mobileDeckSize").addEventListener("change", () => {
         resetMobileDeck();
         render();
+      });
+      $("mobileSkipButton").addEventListener("click", () => {
+        const card = activeMobileDeckCard();
+        const previousTop = card?.getBoundingClientRect().top ?? 0;
+        rotateMobileDeck();
+        restoreMobileCardViewport(previousTop);
+      });
+      $("mobileUnableButton").addEventListener("click", async () => {
+        const card = activeMobileDeckCard();
+        const identity = mobileDeckCardIdentity(card);
+        if (!identity) return;
+        const previousTop = card.getBoundingClientRect().top;
+        await act(identity, "toggleUntranslatable");
+        restoreMobileCardViewport(previousTop);
       });
       $("mobileNextDeck").addEventListener("click", startNextMobileDeck);
       const mobileDeckMediaChanged = () => {
@@ -5522,7 +6039,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         input.value = "";
         input.click();
       }
-      /* Backups preserve decisions and screenshot metadata, but omit image data to remain reliable. */
+      /* Backups preserve decisions and Tolgee screenshot URLs without embedding image data. */
       function exportBackup() {
         try {
           const payload = workspaceSnapshot({ backup: true });
@@ -5532,8 +6049,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           );
           notify(
             languageConfig.toolLanguage === "zh"
-              ? "已下载进度备份。审核决定和截图元数据已保留；图片文件未包含。"
-              : "Progress backup downloaded. Decisions and screenshot metadata are preserved; image files are omitted.",
+              ? "已下载进度备份。审核决定和 Tolgee 截图链接已保留。"
+              : "Progress backup downloaded. Decisions and Tolgee screenshot links are preserved.",
             6000,
           );
         } catch (error) {
@@ -5557,6 +6074,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           throw Error(
             "This does not look like a progress backup exported by this tool.",
           );
+        restoredCloudLink = data.cloud_sync || null;
+        cloudWorkspaceId = null;
+        cloudWorkspaceKey = null;
+        cloudWorkspaceVersion = null;
+        cloudWorkspaceOwnerId = null;
+        cloudBlockedWorkspaceKey = null;
+        cloudChangeRevision = 0;
+        cloudSyncedRevision = 0;
+        if (
+          restoredCloudLink?.workspace_id &&
+          cloudUser &&
+          (restoredCloudLink.owner_user_id === cloudUser.id || cloudRole === "admin")
+        ) {
+          cloudWorkspaceId = restoredCloudLink.workspace_id;
+          cloudWorkspaceKey = restoredCloudLink.workspace_key || null;
+          cloudWorkspaceVersion = restoredCloudLink.sync_version ?? null;
+          cloudWorkspaceOwnerId = restoredCloudLink.owner_user_id || cloudUser.id;
+        }
         tolgee = data.tolgee;
         originalTolgeeJson = data.originalTolgeeJson
           ? clone(data.originalTolgeeJson)
@@ -5721,21 +6256,19 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           0,
         );
       }
-      function finishSetup(allowWithoutFileDestination = false) {
-        if (
-          !allowWithoutFileDestination &&
-          !autosaveDirectoryHandle &&
-          !autosaveFileHandle
-        ) {
-          const msg =
-            languageConfig.toolLanguage === "zh"
-              ? "请先选择保存文件夹，再打开新项目工作区。"
-              : "Choose a saving folder before opening a new project workspace.";
-          notify(msg);
-          $("setupWizard").classList.remove("hidden");
-          $("appShell").classList.add("hidden");
-          return false;
-        }
+      function screenshotUrlCount() {
+        return rows.reduce(
+          (count, row) =>
+            count +
+            (Array.isArray(row.screenshots)
+              ? row.screenshots.filter((screenshot) =>
+                  Boolean(screenshotImageUrl(screenshot)),
+                ).length
+              : 0),
+          0,
+        );
+      }
+      function finishSetup() {
         $("setupWizard").classList.add("hidden");
         $("appShell").classList.remove("hidden");
         return true;
@@ -5745,6 +6278,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("setupBaseLanguage").disabled = hasSource;
         $("setupTargetLanguage").disabled = hasSource;
         const nshots = screenshotReferenceCount();
+        const screenshotUrls = screenshotUrlCount();
         $("setupJsonStatus").textContent = hasSource
           ? languageConfig.toolLanguage === "zh"
             ? `已从 ${tolgee.project?.name || "项目"}（ID ${tolgee.project?.id ?? "—"}）导入 ${rows.length} 个键。`
@@ -5754,38 +6288,46 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : "No review workspace opened yet.";
         $("setupJsonStatus").className =
           "setup-status" + (hasSource ? " ok" : "");
-        $("setupImportScreenshots").disabled = !hasSource || nshots === 0;
+        $("setupImportScreenshots").disabled = true;
+        $("setupImportScreenshots").hidden = true;
+        $("setupSkipScreenshots").hidden = true;
         if (!hasSource) {
           $("setupScreenshotStatus").textContent =
             languageConfig.toolLanguage === "zh"
-              ? "请先打开审核工作区，再加载截图。"
-              : "Open the review workspace before loading screenshots.";
+              ? "打开工作区后，Tolgee 截图链接会自动加载。"
+              : "Tolgee screenshot links will load automatically after opening the workspace.";
           $("setupScreenshotStatus").className = "setup-status";
-          $("setupSkipScreenshots").hidden = true;
-        } else if (nshots === 0) {
-          setupScreenshotsHandled = true;
+        } else if (nshots === 0 || screenshotUrls === 0) {
           $("setupScreenshotStatus").textContent =
             languageConfig.toolLanguage === "zh"
-              ? "项目 JSON 中没有截图关联，无需选择截图文件夹。"
-              : "No screenshot associations were found in this project JSON; no screenshot folder is required.";
+              ? "此项目没有关联的截图。"
+              : "No screenshots are linked to this project.";
           $("setupScreenshotStatus").className = "setup-status ok";
-          $("setupSkipScreenshots").hidden = true;
-        } else if (setupScreenshotsHandled) {
-          $("setupScreenshotStatus").textContent =
-            languageConfig.toolLanguage === "zh"
-              ? "截图步骤已完成或跳过。已匹配的截图可在审核条目中查看。"
-              : "Screenshot step completed or skipped. Screenshot images that were matched are available in the review cards.";
-          $("setupScreenshotStatus").className = "setup-status ok";
-          $("setupSkipScreenshots").hidden = true;
         } else {
           $("setupScreenshotStatus").textContent =
             languageConfig.toolLanguage === "zh"
-              ? `找到 ${nshots} 个截图关联。请导入图片文件夹，或明确跳过此步骤。`
-              : `${nshots} screenshot association(s) found. Import the folder containing the images, or explicitly skip this step.`;
-          $("setupScreenshotStatus").className = "setup-status";
-          $("setupSkipScreenshots").hidden = false;
+              ? `${screenshotUrls} 个 Tolgee 截图链接将自动加载。`
+              : `${screenshotUrls} Tolgee screenshot link(s) will load automatically.`;
+          $("setupScreenshotStatus").className = "setup-status ok";
         }
-        const ready = hasSource && setupScreenshotsHandled;
+        setupScreenshotsHandled = hasSource;
+        const ready = hasSource;
+        if (nativeApp) {
+          $("setupFolderStep").classList.toggle("setup-step-locked", !ready);
+          $("setupChooseFolder").disabled = true;
+          $("setupContinueBrowser").hidden = true;
+          $("setupContinueBrowser").disabled = true;
+          $("setupFolderStatus").textContent = ready
+            ? languageConfig.toolLanguage === "zh"
+              ? "无需选择文件夹。进度会保存在应用中，并自动备份到 Documents/uTranslate/autosave/。"
+              : "No folder is needed. Progress is saved inside the app and backed up automatically to Documents/uTranslate/autosave/."
+            : languageConfig.toolLanguage === "zh"
+              ? "请先完成第 2 步。"
+              : "Complete step 2 before continuing.";
+          $("setupFolderStatus").className =
+            "setup-status" + (ready ? " ok" : "");
+          return;
+        }
         $("setupFolderStep").classList.toggle("setup-step-locked", !ready);
         $("setupChooseFolder").disabled = !ready;
         $("setupContinueBrowser").hidden = true;
@@ -5861,10 +6403,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       $("setupImportJsons").addEventListener("click", openImport);
       function openRestoreBackupModal(context = "workspace") {
         restoreModalContext = context;
+        nativeRestoreBackupSelection = null;
         $("restoreBackupFile").value = "";
         $("restoreScreenshotsFolder").value = "";
         $("restoreBackupError").textContent = "";
         $("continueRestoreBackup").disabled = true;
+        const nativePickerAvailable =
+          window.UTranslateNative?.isNative === true &&
+          typeof window.UTranslateNative.pickJsonFile === "function";
+        $("restoreBackupFile").hidden = nativePickerAvailable;
+        $("nativeRestoreBackupPicker").hidden = !nativePickerAvailable;
+        $("nativeRestoreBackupName").hidden = true;
+        $("nativeRestoreBackupName").textContent = "";
         const doubleCheck = context === "doubleCheck";
         const setup = context === "setup";
         const zh = languageConfig.toolLanguage === "zh";
@@ -5875,13 +6425,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : zh ? "恢复审核进度" : "Restore review progress";
         $("restoreBackupIntro").textContent = doubleCheck
           ? zh
-            ? "请选择进度备份 JSON。可同时添加可选的截图文件夹；无需原始 JSON 或提案 JSON。"
-            : "Select a progress backup JSON. The optional screenshots folder can be added now; no original or proposal JSON is required."
+            ? "请选择进度备份 JSON。Tolgee 截图链接会自动加载；无需原始 JSON 或提案 JSON。"
+            : "Select a progress backup JSON. Tolgee screenshot links load automatically; no original or proposal JSON is required."
           : setup
             ? tr("restoreIntro")
             : zh
-              ? "请选择进度备份 JSON。也可以同时选择截图文件夹，以便立即查看图片。"
-              : "Select the progress backup JSON. You may also select the screenshots folder now so screenshot images are available immediately.";
+              ? "请选择进度备份 JSON。Tolgee 截图链接会自动加载。"
+              : "Select the progress backup JSON. Tolgee screenshot links load automatically.";
         $("restoreBackupFileLabel").textContent = setup
           ? tr("restoreFile")
           : zh ? "进度备份 JSON（必需）" : "Progress backup JSON (required)";
@@ -5894,7 +6444,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("restoreBackupModal").classList.remove("open");
         $("restoreBackupError").textContent = "";
       }
-      async function finishRestoredSetup(screenshotResult = null, openedData = null) {
+      async function finishRestoredSetup(openedData = null) {
         const kind = reviewWorkspaceKind(openedData);
         const zh = languageConfig.toolLanguage === "zh";
         const action =
@@ -5903,19 +6453,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : kind === "finalTransfer"
               ? zh ? "已打开最终交接工作区" : "Opened final-transfer workspace"
               : zh ? "已恢复审核工作区" : "Restored review workspace";
-        setupScreenshotsHandled =
-          screenshotReferenceCount() === 0 || screenshotResult !== null;
+        setupScreenshotsHandled = true;
         refreshSetup();
         $("setupJsonStatus").textContent =
           `${action}: ${rows.length} ${zh ? "条目，项目" : "entries from"} ${tolgee.project?.name || (zh ? "项目" : "project")} (ID ${tolgee.project?.id ?? "—"}).`;
         $("setupJsonStatus").className = "setup-status ok";
-        $("setupScreenshotStatus").textContent = screenshotResult
+        $("setupScreenshotStatus").textContent = screenshotUrlCount()
           ? languageConfig.toolLanguage === "zh"
-            ? `已恢复审核决定，并匹配 ${screenshotResult.matched} 张截图${screenshotResult.missing ? `；${screenshotResult.missing} 个截图引用未找到` : ""}。`
-            : `Review decisions were restored and ${screenshotResult.matched} screenshot image(s) matched${screenshotResult.missing ? `; ${screenshotResult.missing} reference(s) were not found` : ""}.`
+            ? "审核决定已恢复，Tolgee 截图链接会自动加载。"
+            : "Review decisions were restored. Tolgee screenshot links load automatically."
           : languageConfig.toolLanguage === "zh"
-            ? "审核决定和截图元数据已恢复。未选择截图文件夹；需要时可稍后导入。"
-            : "Review decisions and screenshot metadata were restored. No screenshot folder was selected; it can be imported later.";
+            ? "审核决定已恢复。此项目没有关联的截图。"
+            : "Review decisions were restored. No screenshots are linked to this project.";
         $("setupScreenshotStatus").className = "setup-status ok";
         $("setupSkipScreenshots").hidden = true;
         finishSetup(true);
@@ -5987,6 +6536,22 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           !$("restoreBackupFile").files[0];
         $("restoreBackupError").textContent = "";
       });
+      $("nativeRestoreBackupPicker").addEventListener("click", async () => {
+        $("restoreBackupError").textContent = "";
+        try {
+          const selected = await window.UTranslateNative.pickJsonFile();
+          if (!selected) return;
+          nativeRestoreBackupSelection = selected;
+          $("nativeRestoreBackupName").textContent = selected.name;
+          $("nativeRestoreBackupName").hidden = false;
+          $("continueRestoreBackup").disabled = false;
+        } catch (error) {
+          if (/cancel/i.test(String(error?.message || error))) return;
+          logClientError("Native JSON selection failed", error);
+          $("restoreBackupError").textContent =
+            `Could not open the selected JSON: ${error?.message || error}`;
+        }
+      });
       ["closeRestoreBackup", "cancelRestoreBackup"].forEach(
         (id) => ($(id).onclick = closeRestoreBackupModal),
       );
@@ -5996,11 +6561,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       });
       $("continueRestoreBackup").onclick = async () => {
         const backupFile = $("restoreBackupFile").files[0];
-        if (!backupFile) return;
+        if (!backupFile && !nativeRestoreBackupSelection) return;
         $("continueRestoreBackup").disabled = true;
         $("restoreBackupError").textContent = "";
         try {
-          const backup = await readFile(backupFile);
+          const backup = nativeRestoreBackupSelection
+            ? JSON.parse(nativeRestoreBackupSelection.text)
+            : await readFile(backupFile);
           if (
             !backup ||
             backup.backup_schema_version !== 1 ||
@@ -6026,17 +6593,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           await clearStoredHandle("autosaveFileHandle");
           await clearStoredHandle("autosaveDirectoryHandle");
           setAutosaveStatus(
-            "Review workspace opened. Choose Project → Change saving location to enable file autosave on this device.",
+            nativeApp
+              ? "Review workspace opened. Progress will be saved automatically on this device."
+              : cloudUser
+                ? "Review workspace opened. Cloud synchronization is active."
+                : "Review workspace opened. Sign in to synchronize it online, or download a manual backup.",
           );
           if (restoreModalContext !== "doubleCheck")
             configureDoubleCheckMode(false);
           importBackup(backup);
-          const screenshotFiles = [
-            ...$("restoreScreenshotsFolder").files,
-          ];
-          const screenshotResult = screenshotFiles.length
-            ? await attachScreenshotFiles(screenshotFiles)
-            : null;
           closeRestoreBackupModal();
           if (restoreModalContext === "doubleCheck") {
             configureDoubleCheckMode(true);
@@ -6053,10 +6618,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               5000,
             );
           } else if (restoreModalContext === "setup")
-            await finishRestoredSetup(screenshotResult, backup);
+            await finishRestoredSetup(backup);
           else {
-            setupScreenshotsHandled =
-              screenshotReferenceCount() === 0 || screenshotResult !== null;
+            setupScreenshotsHandled = true;
             document
               .querySelectorAll(".nav[data-view]")
               .forEach((button) =>
@@ -6077,8 +6641,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                 ? languageConfig.toolLanguage === "zh" ? "最终交接工作区已打开" : "Final-transfer workspace opened"
                 : languageConfig.toolLanguage === "zh" ? "审核工作区已恢复" : "Review workspace restored";
           notify(
-            `${openedLabel}${screenshotResult ? languageConfig.toolLanguage === "zh" ? `，并匹配 ${screenshotResult.matched} 张截图` : ` with ${screenshotResult.matched} screenshot image(s) matched` : languageConfig.toolLanguage === "zh" ? "；未选择截图文件夹" : "; no screenshot folder was selected"}.`,
+            `${openedLabel}${screenshotUrlCount() ? languageConfig.toolLanguage === "zh" ? "；Tolgee 截图链接会自动加载" : "; Tolgee screenshot links load automatically" : languageConfig.toolLanguage === "zh" ? "；此项目没有关联的截图" : "; no screenshots are linked to this project"}.`,
           );
+          nativeRestoreBackupSelection = null;
         } catch (e) {
           logClientError("Review workspace opening failed", e);
           $("restoreBackupError").textContent =
@@ -6148,6 +6713,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             syncExactLanguageTagsFromProject(tolgee);
             tolgee.review_config = clone(languageConfig);
             rows = parsed.parsed;
+            cloudWorkspaceId = null;
+            cloudWorkspaceKey = null;
+            cloudWorkspaceVersion = null;
+            cloudWorkspaceOwnerId = null;
+            cloudBlockedWorkspaceKey = null;
+            cloudChangeRevision = 0;
+            cloudSyncedRevision = 0;
+            restoredCloudLink = null;
             autosaveFileHandle = null;
             await clearStoredHandle("autosaveFileHandle");
             setupScreenshotsHandled = false;
@@ -6206,7 +6779,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               );
           } else if (!sf.length)
             throw Error(
-              "Choose a Tolgee JSON, proposal JSON, or screenshots folder.",
+              "Choose a Tolgee JSON or proposal JSON.",
             );
           if (sf.length) {
             if (!rows.length)
@@ -6240,6 +6813,578 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("modalError").textContent = e.message;
         }
       };
+      function openCloudAuthModal() {
+        $("cloudAuthError").textContent = "";
+        updateCloudControls();
+        $("cloudAuthModal").classList.add("open");
+        if (!cloudUser) setTimeout(() => $("cloudEmail").focus(), 50);
+      }
+      function setCloudPasswordVisibility(visible) {
+        const input = $("cloudPassword");
+        const button = $("toggleCloudPassword");
+        input.type = visible ? "text" : "password";
+        button.classList.toggle("is-visible", visible);
+        button.setAttribute(
+          "aria-label",
+          visible ? "Hide password" : "Show password",
+        );
+        button.title = visible ? "Hide password" : "Show password";
+      }
+      function closeCloudAuthModal() {
+        $("cloudAuthModal").classList.remove("open");
+        $("cloudAuthError").textContent = "";
+        setCloudPasswordVisibility(false);
+        $("cloudPassword").value = "";
+      }
+      async function offerBrowserCredentialSave(email, password) {
+        if (
+          !window.PasswordCredential ||
+          !navigator.credentials?.store ||
+          !email ||
+          !password
+        )
+          return;
+        try {
+          const credential = new PasswordCredential({
+            id: email,
+            password,
+            name: cloudProfile?.display_name || email,
+          });
+          await navigator.credentials.store(credential);
+        } catch (error) {
+          // Password-manager support varies by browser. The semantic form and
+          // autocomplete attributes still allow the browser's normal prompt.
+          logClientError("Browser credential save was unavailable", error);
+        }
+      }
+      async function signInToCloud() {
+        if (!cloudClient) {
+          $("cloudAuthError").textContent = "Cloud support is unavailable in this build.";
+          return;
+        }
+        const email = $("cloudEmail").value.trim();
+        const password = $("cloudPassword").value;
+        if (!email || !password) {
+          $("cloudAuthError").textContent = "Enter both email and password.";
+          return;
+        }
+        $("cloudLogin").disabled = true;
+        $("cloudAuthError").textContent = "";
+        setCloudStatus("Signing in…", "syncing");
+        try {
+          const { data, error } = await cloudClient.auth.signInWithPassword({
+            email,
+            password,
+          });
+          if (error) throw error;
+          await loadCloudIdentity(data.user);
+          await offerBrowserCredentialSave(email, password);
+          try {
+            history.replaceState(history.state, "", location.href);
+          } catch (_) {}
+          closeCloudAuthModal();
+          notify("Signed in. Cloud synchronization is active.");
+          if (!tolgee) openCloudProjects(false);
+        } catch (error) {
+          logClientError("Cloud sign-in failed", error);
+          $("cloudAuthError").textContent = error.message || "Sign-in failed.";
+          setCloudStatus("Sign-in failed", "error");
+        } finally {
+          $("cloudLogin").disabled = false;
+        }
+      }
+      async function clearActiveWorkspaceFromDevice() {
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+        pendingCloudSnapshot = null;
+        cloudHydrating = false;
+        configureDoubleCheckMode(false);
+        tolgee = null;
+        originalTolgeeJson = null;
+        rows = [];
+        currentView = "pending";
+        page = 1;
+        pageByView = {};
+        proposalCount = 0;
+        setupScreenshotsHandled = false;
+        cloudWorkspaceId = null;
+        cloudWorkspaceKey = null;
+        cloudWorkspaceVersion = null;
+        cloudWorkspaceOwnerId = null;
+        cloudBlockedWorkspaceKey = null;
+        cloudChangeRevision = 0;
+        cloudSyncedRevision = 0;
+        restoredCloudLink = null;
+        icuRawVisible.clear();
+        resetMobileDeck();
+        clearMobileDeckPresentation();
+        try {
+          if (db)
+            await new Promise((resolve) => {
+              const tx = db.transaction(STORE, "readwrite");
+              tx.objectStore(STORE).delete("active");
+              tx.oncomplete = resolve;
+              tx.onerror = resolve;
+            });
+          localStorage.removeItem(STORE_KEY);
+        } catch (error) {
+          logClientError("Local active workspace cleanup failed", error);
+        }
+        document
+          .querySelectorAll(".nav[data-view]")
+          .forEach((button) =>
+            button.classList.toggle("active", button.dataset.view === currentView),
+          );
+        $("projectTitle").textContent =
+          languageConfig.toolLanguage === "zh"
+            ? "翻译审核工作区"
+            : "Translation review workspace";
+        $("notice").textContent =
+          languageConfig.toolLanguage === "zh"
+            ? "登录后，从团队项目中打开已分配的项目；也可以打开一个新的审核工作区。"
+            : "Sign in and open an assigned project from Team Projects, or open a new review workspace.";
+        $("cloudProjectsModal").classList.remove("open");
+        $("cloudAdminModal").classList.remove("open");
+        render();
+        refreshSetup();
+        $("appShell").classList.add("hidden");
+        $("setupWizard").classList.remove("hidden");
+      }
+      async function flushActiveWorkspaceToCloud() {
+        if (!tolgee) return;
+        if (!cloudClient || !cloudUser)
+          throw Error("The account is no longer connected.");
+        if (cloudBlockedWorkspaceKey === currentCloudWorkspaceKey())
+          throw Error(
+            "This workspace has a cloud conflict. Open Team Projects and resolve it before signing out.",
+          );
+        if (!cloudWorkspaceNeedsSync()) return false;
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+        const pending = pendingCloudSnapshot;
+        pendingCloudSnapshot = null;
+        await cloudSyncQueue;
+        if (!pending && !cloudWorkspaceNeedsSync()) return false;
+        const revision = pending?.revision ?? ++cloudChangeRevision;
+        const snapshot =
+          pending?.snapshot || workspaceSnapshot({ backup: true });
+        await syncWorkspaceToCloud(snapshot, revision);
+        if (
+          !cloudWorkspaceId ||
+          cloudBlockedWorkspaceKey === currentCloudWorkspaceKey()
+        )
+          throw Error(
+            "The workspace could not be linked to your cloud account. Open Team Projects and resolve the existing-project warning before signing out.",
+          );
+        if (cloudWorkspaceNeedsSync())
+          return flushActiveWorkspaceToCloud();
+        return true;
+      }
+      async function signOutOfCloud() {
+        if (!cloudClient) return;
+        $("cloudLogout").disabled = true;
+        try {
+          if (tolgee && cloudWorkspaceNeedsSync()) {
+            setCloudStatus("Saving before sign-out…", "syncing");
+            await flushActiveWorkspaceToCloud();
+          } else setCloudStatus("Signing out…", "syncing");
+          const { error } = await cloudClient.auth.signOut();
+          if (error) throw error;
+          await loadCloudIdentity(null);
+          closeCloudAuthModal();
+          await clearActiveWorkspaceFromDevice();
+          notify(
+            "Signed out. This device returned to the main page; your project remains in Team Projects.",
+            6000,
+          );
+        } catch (error) {
+          logClientError("Cloud sign-out failed", error);
+          $("cloudAuthError").textContent = error.message || "Sign-out failed.";
+          setCloudStatus("Sign-out stopped · workspace not cleared", "error");
+          notify(
+            `Could not sign out safely: ${error.message || "cloud save failed"}`,
+            9000,
+          );
+        } finally {
+          $("cloudLogout").disabled = false;
+        }
+      }
+      function formatCloudDate(value) {
+        const date = new Date(value || "");
+        return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
+      }
+      function cloudProjectCard(
+        record,
+        ownerLabel = "",
+        canOpen = true,
+        adminControls = false,
+      ) {
+        const percent = Math.max(
+          0,
+          Math.min(100, Number(record.completion_percent) || 0),
+        );
+        const ready = record.ready_for_export === true;
+        const owner = ownerLabel
+          ? `<div class="cloud-project-meta">Reviewer: ${esc(ownerLabel)}</div>`
+          : "";
+        const assigned = record.assigned_reviewers
+          ? `<div class="cloud-project-meta">Assigned: ${esc(record.assigned_reviewers)} (${Number(record.reviewer_count) || 0}/3)</div>`
+          : "";
+        const openButton = `<button class="${canOpen ? "primary" : "utility"}" ${canOpen ? `data-cloud-open="${esc(record.id)}"` : "disabled"}>${canOpen ? "Continue" : "Assigned to another reviewer"}</button>`;
+        const assignmentButton = adminControls
+          ? `<button class="utility" data-cloud-assign="${esc(record.id)}">Manage reviewers</button>`
+          : "";
+        return `<article class="cloud-project-card">
+          <div>
+            <h3>${esc(record.project_name || `Project ${record.project_id}`)}</h3>
+            ${owner}
+            ${assigned}
+            <div class="cloud-project-meta">Project ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? "Double check" : "Review")}</div>
+            <div class="cloud-project-progress">${percent.toFixed(1)}% complete · ${record.completed_entries}/${record.total_entries} completed · ${record.pending_entries} pending · ${record.unable_to_translate_entries} unable · ${record.unchecked_unchanged_entries} unchecked unchanged</div>
+            <div class="cloud-progress-track" aria-hidden="true"><span style="width:${percent}%"></span></div>
+            <div class="cloud-project-meta">Updated ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${ready ? "Ready for export" : "Not ready for export"}</span></div>
+          </div>
+          <div class="cloud-project-actions">${openButton}${assignmentButton}</div>
+        </article>`;
+      }
+      function renderTeamCloudProjects() {
+        const selectedTarget = $("cloudTargetFilter").value;
+        const records = selectedTarget
+          ? teamCloudRecords.filter(
+              (record) => record.target_language_tag === selectedTarget,
+            )
+          : teamCloudRecords;
+        const ready = records.filter((record) => record.ready_for_export).length;
+        const completed = records.reduce(
+          (sum, record) => sum + Number(record.completed_entries || 0),
+          0,
+        );
+        const total = records.reduce(
+          (sum, record) => sum + Number(record.total_entries || 0),
+          0,
+        );
+        $("cloudProjectsSummary").innerHTML = `<span>${records.length} projects</span><span>${ready} ready for export</span><span>${total ? Math.round((completed / total) * 100) : 0}% overall review progress</span>`;
+        $("cloudProjectsList").innerHTML = records.length
+          ? records
+              .map((record) =>
+                cloudProjectCard(
+                  record,
+                  record.owner_is_current_user
+                    ? "You"
+                    : record.owner_display_name || "Another reviewer",
+                  record.can_edit === true || cloudRole === "admin",
+                ),
+              )
+              .join("")
+          : '<div class="empty"><b>No matching synchronized projects.</b></div>';
+      }
+      async function loadCloudProjects(adminView = false) {
+        const list = adminView ? $("cloudAdminList") : $("cloudProjectsList");
+        const errorBox = adminView
+          ? $("cloudAdminError")
+          : $("cloudProjectsError");
+        list.innerHTML = '<div class="empty">Loading cloud projects…</div>';
+        errorBox.textContent = "";
+        if (!cloudUser) {
+          list.innerHTML = '<div class="empty">Sign in first.</div>';
+          return;
+        }
+        try {
+          const result = adminView
+            ? await cloudClient
+                .from("review_workspaces")
+                .select("id,user_id,workspace_key,project_id,project_name,base_language_tag,target_language_tag,workflow_mode,total_entries,completed_entries,pending_entries,unable_to_translate_entries,unchecked_unchanged_entries,completion_percent,ready_for_export,sync_version,updated_at")
+                .order("updated_at", { ascending: false })
+            : await cloudClient.rpc("list_team_workspace_summaries");
+          if (result.error) throw result.error;
+          let profiles = new Map();
+          if (adminView) {
+            const profileResult = await cloudClient
+              .from("profiles")
+              .select("id,email,display_name");
+            if (profileResult.error) throw profileResult.error;
+            profiles = new Map(
+              (profileResult.data || []).map((profile) => [
+                profile.id,
+                profile.display_name || profile.email || profile.id,
+              ]),
+            );
+          }
+          const records = result.data || [];
+          if (adminView) {
+            list.innerHTML = records.length
+              ? records
+                  .map((record) =>
+                    cloudProjectCard(
+                      record,
+                      profiles.get(record.user_id) || record.user_id,
+                      true,
+                      true,
+                    ),
+                  )
+                  .join("")
+              : '<div class="empty"><b>No synchronized projects yet.</b></div>';
+            const ready = records.filter((record) => record.ready_for_export).length;
+            const reviewers = new Set(records.map((record) => record.user_id)).size;
+            $("cloudAdminSummary").innerHTML = `<span>${records.length} projects</span><span>${reviewers} reviewers</span><span>${ready} ready for export</span>`;
+          } else {
+            teamCloudRecords = records;
+            const targets = [...new Set(records.map((record) => record.target_language_tag).filter(Boolean))].sort();
+            const previousTarget = $("cloudTargetFilter").value;
+            $("cloudTargetFilter").innerHTML = '<option value="">All target languages</option>' + targets.map((target) => `<option value="${esc(target)}">${esc(target)}</option>`).join("");
+            if (targets.includes(previousTarget)) $("cloudTargetFilter").value = previousTarget;
+            renderTeamCloudProjects();
+          }
+        } catch (error) {
+          logClientError("Cloud project listing failed", error);
+          list.innerHTML = "";
+          errorBox.textContent = error.message || "Could not load cloud projects.";
+        }
+      }
+      async function openCloudProjects(adminView = false) {
+        if (!cloudUser) {
+          openCloudAuthModal();
+          return;
+        }
+        if (adminView && cloudRole !== "admin") {
+          notify("This account is not an administrator.");
+          return;
+        }
+        const modal = adminView ? $("cloudAdminModal") : $("cloudProjectsModal");
+        modal.classList.add("open");
+        await loadCloudProjects(adminView);
+      }
+      async function openCloudWorkspace(id) {
+        if (!cloudClient || !cloudUser || !id) return;
+        if (
+          tolgee &&
+          !confirm(
+            "Open this cloud workspace on this device? The current local workspace will be replaced, but its existing cloud copy and downloaded backups will remain available.",
+          )
+        )
+          return;
+        setCloudStatus("Opening cloud project…", "syncing");
+        try {
+          const result = await cloudClient
+            .from("review_workspaces")
+            .select("id,user_id,workspace_key,workflow_mode,workspace_data,sync_version,updated_at")
+            .eq("id", id)
+            .single();
+          if (result.error) throw result.error;
+          const record = result.data;
+          if (!record.workspace_data?.tolgee || !Array.isArray(record.workspace_data?.rows))
+            throw Error("This cloud workspace does not contain a valid review backup.");
+          clearTimeout(cloudSyncTimer);
+          cloudSyncTimer = null;
+          pendingCloudSnapshot = null;
+          cloudChangeRevision = 0;
+          cloudSyncedRevision = 0;
+          cloudHydrating = true;
+          configureDoubleCheckMode(false);
+          importBackup(record.workspace_data);
+          if (record.workflow_mode === "double_check") configureDoubleCheckMode(true);
+          cloudWorkspaceId = record.id;
+          cloudWorkspaceKey = record.workspace_key;
+          cloudWorkspaceVersion = record.sync_version;
+          cloudWorkspaceOwnerId = record.user_id;
+          finishSetup(true);
+          render();
+          await persist();
+          cloudHydrating = false;
+          $("cloudProjectsModal").classList.remove("open");
+          $("cloudAdminModal").classList.remove("open");
+          setCloudStatus(`Synced ${formatCloudDate(record.updated_at)}`, "ok");
+          notify(
+            cloudRole === "admin" && record.user_id !== cloudUser.id
+              ? "Reviewer workspace opened. You can inspect, edit, or generate its final export."
+              : "Cloud workspace opened. Future decisions will sync automatically.",
+            7000,
+          );
+        } catch (error) {
+          cloudHydrating = false;
+          logClientError("Cloud workspace opening failed", error);
+          setCloudStatus("Cloud open failed", "error");
+          notify(`Could not open cloud workspace: ${error.message}`, 9000);
+        }
+      }
+      async function openCloudAssignments(workspaceId) {
+        if (cloudRole !== "admin") return;
+        activeAssignmentWorkspace = workspaceId;
+        $("cloudAssignmentsError").textContent = "";
+        $("cloudAssignmentsList").innerHTML = '<div class="empty">Loading reviewers…</div>';
+        $("cloudAssignmentsModal").classList.add("open");
+        try {
+          const [workspaceResult, profilesResult, membersResult, rolesResult] = await Promise.all([
+            cloudClient
+              .from("review_workspaces")
+              .select("id,user_id,project_name")
+              .eq("id", workspaceId)
+              .single(),
+            cloudClient
+              .from("profiles")
+              .select("id,email,display_name")
+              .order("display_name", { ascending: true }),
+            cloudClient
+              .from("review_workspace_members")
+              .select("user_id")
+              .eq("workspace_id", workspaceId),
+            cloudClient.from("user_roles").select("user_id,role"),
+          ]);
+          if (workspaceResult.error) throw workspaceResult.error;
+          if (profilesResult.error) throw profilesResult.error;
+          if (membersResult.error) throw membersResult.error;
+          if (rolesResult.error) throw rolesResult.error;
+          const workspace = workspaceResult.data;
+          const members = new Set((membersResult.data || []).map((item) => item.user_id));
+          const roles = new Map(
+            (rolesResult.data || []).map((item) => [item.user_id, item.role]),
+          );
+          $("cloudAssignmentsTitle").textContent = `Assign reviewers · ${workspace.project_name || "Project"}`;
+          $("cloudAssignmentsList").innerHTML = (profilesResult.data || [])
+            .map((profile) => {
+              const creator = profile.id === workspace.user_id;
+              const creatorMustRemainAssigned =
+                creator && roles.get(profile.id) !== "admin";
+              const checked =
+                members.has(profile.id) || creatorMustRemainAssigned;
+              const note = creatorMustRemainAssigned
+                ? "Reviewer uploader · always assigned"
+                : creator
+                  ? "Admin uploader · assignment is optional"
+                  : roles.get(profile.id) === "admin"
+                    ? "Administrator · counts as a reviewer only when selected"
+                    : profile.email || "Reviewer account";
+              return `<label class="cloud-assignment-option"><input type="checkbox" value="${esc(profile.id)}" ${checked ? "checked" : ""} ${creatorMustRemainAssigned ? "disabled" : ""}><span><b>${esc(profile.display_name || profile.email || "Reviewer")}</b><br><small>${esc(note)}</small></span></label>`;
+            })
+            .join("");
+        } catch (error) {
+          logClientError("Reviewer assignment loading failed", error);
+          $("cloudAssignmentsList").innerHTML = "";
+          $("cloudAssignmentsError").textContent = error.message || "Could not load reviewers.";
+        }
+      }
+      async function saveCloudAssignments() {
+        if (!activeAssignmentWorkspace || cloudRole !== "admin") return;
+        const selected = [
+          ...$("cloudAssignmentsList").querySelectorAll('input[type="checkbox"]:checked'),
+        ].map((input) => input.value);
+        if (selected.length > 3) {
+          $("cloudAssignmentsError").textContent = "Choose no more than three reviewers total.";
+          return;
+        }
+        $("saveCloudAssignments").disabled = true;
+        $("cloudAssignmentsError").textContent = "";
+        try {
+          const currentResult = await cloudClient
+            .from("review_workspace_members")
+            .select("user_id")
+            .eq("workspace_id", activeAssignmentWorkspace);
+          if (currentResult.error) throw currentResult.error;
+          const current = new Set((currentResult.data || []).map((item) => item.user_id));
+          const selectedSet = new Set(selected);
+          const remove = [...current].filter((userId) => !selectedSet.has(userId));
+          const add = selected.filter((userId) => !current.has(userId));
+          if (remove.length) {
+            const removed = await cloudClient
+              .from("review_workspace_members")
+              .delete()
+              .eq("workspace_id", activeAssignmentWorkspace)
+              .in("user_id", remove);
+            if (removed.error) throw removed.error;
+          }
+          if (add.length) {
+            const added = await cloudClient.from("review_workspace_members").insert(
+              add.map((userId) => ({
+                workspace_id: activeAssignmentWorkspace,
+                user_id: userId,
+                assigned_by: cloudUser.id,
+              })),
+            );
+            if (added.error) throw added.error;
+          }
+          $("cloudAssignmentsModal").classList.remove("open");
+          activeAssignmentWorkspace = null;
+          notify("Reviewer assignments updated.");
+          await loadCloudProjects(true);
+        } catch (error) {
+          logClientError("Reviewer assignment save failed", error);
+          $("cloudAssignmentsError").textContent = error.message || "Could not save assignments.";
+        } finally {
+          $("saveCloudAssignments").disabled = false;
+        }
+      }
+      [$("setupCloudAccount"), $("cloudAccountTop")].forEach(
+        (button) => (button.onclick = openCloudAuthModal),
+      );
+      [$("setupCloudProjects"), $("cloudProjectsTop")].forEach(
+        (button) => (button.onclick = () => openCloudProjects(false)),
+      );
+      [$("setupAdminDashboard"), $("cloudAdminTop")].forEach(
+        (button) => (button.onclick = () => openCloudProjects(true)),
+      );
+      $("cloudLoginForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        signInToCloud();
+      });
+      $("cloudLogout").onclick = signOutOfCloud;
+      $("closeCloudAuth").onclick = closeCloudAuthModal;
+      $("toggleCloudPassword").onclick = () => {
+        setCloudPasswordVisibility($("cloudPassword").type === "password");
+        $("cloudPassword").focus({ preventScroll: true });
+      };
+      ["closeCloudProjects", "closeCloudProjectsBottom"].forEach(
+        (id) => ($(id).onclick = () => $("cloudProjectsModal").classList.remove("open")),
+      );
+      ["closeCloudAdmin", "closeCloudAdminBottom"].forEach(
+        (id) => ($(id).onclick = () => $("cloudAdminModal").classList.remove("open")),
+      );
+      $("refreshCloudProjects").onclick = () => loadCloudProjects(false);
+      $("cloudTargetFilter").onchange = renderTeamCloudProjects;
+      $("refreshCloudAdmin").onclick = () => loadCloudProjects(true);
+      [$("cloudProjectsList"), $("cloudAdminList")].forEach((list) =>
+        list.addEventListener("click", (event) => {
+          const button = event.target.closest("[data-cloud-open]");
+          if (button) openCloudWorkspace(button.dataset.cloudOpen);
+          const assignButton = event.target.closest("[data-cloud-assign]");
+          if (assignButton) openCloudAssignments(assignButton.dataset.cloudAssign);
+        }),
+      );
+      $("saveCloudAssignments").onclick = saveCloudAssignments;
+      ["closeCloudAssignments", "cancelCloudAssignments"].forEach(
+        (id) =>
+          ($(id).onclick = () => {
+            $("cloudAssignmentsModal").classList.remove("open");
+            activeAssignmentWorkspace = null;
+          }),
+      );
+      $("adminUploadProject").onclick = () => {
+        if (
+          tolgee &&
+          !confirm("Upload another project workspace? The current local workspace will be replaced after you select its JSON.")
+        )
+          return;
+        $("cloudAdminModal").classList.remove("open");
+        openRestoreBackupModal("setup");
+      };
+      [
+        $("cloudAuthModal"),
+        $("cloudProjectsModal"),
+        $("cloudAdminModal"),
+        $("cloudAssignmentsModal"),
+      ].forEach(
+        (modal) =>
+          modal.addEventListener("click", (event) => {
+            if (event.target === modal) modal.classList.remove("open");
+          }),
+      );
+      window.addEventListener("offline", () => {
+        if (cloudUser) setCloudStatus("Cloud offline · changes pending");
+      });
+      window.addEventListener("online", () => {
+        if (cloudUser && tolgee && cloudWorkspaceNeedsSync())
+          queueCloudSync(workspaceSnapshot({ backup: true }));
+      });
+
       $("exportTop").onclick = exportFinalJson;
       $("replaceTermsTop").onclick = openTermReplacement;
       ["closeReplaceTerms", "cancelReplaceTerms"].forEach(
@@ -6297,38 +7442,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           )
         )
           return;
-        configureDoubleCheckMode(false);
-        tolgee = null;
-        originalTolgeeJson = null;
-        rows = [];
-        currentView = "pending";
-        page = 1;
-        pageByView = {};
-        proposalCount = 0;
-        setupScreenshotsHandled = false;
-        try {
-          if (db)
-            await new Promise((resolve) => {
-              let tx = db.transaction(STORE, "readwrite");
-              tx.objectStore(STORE).delete("active");
-              tx.oncomplete = resolve;
-              tx.onerror = resolve;
-            });
-          localStorage.removeItem(STORE_KEY);
-        } catch (e) {}
-        $("projectTitle").textContent = "Translation review workspace";
-        $("notice").textContent =
-          "Start by importing the Tolgee JSON extracted from the import package. Then import the separate proposal JSON generated by ChatGPT.";
-        render();
-        refreshSetup();
-        $("appShell").classList.add("hidden");
-        $("setupWizard").classList.remove("hidden");
+        await clearActiveWorkspaceFromDevice();
         notify("Local workspace cleared. Import files to begin a new setup.");
       };
       [
         "q",
         "confidence",
-        "onlyIssues",
         "sort",
         "pageSize",
       ].forEach((id) =>
@@ -6405,11 +7524,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         .forEach((b) =>
           b.addEventListener("click", () => {
             setView(b.dataset.view);
-            const layout = document.querySelector(".layout");
-            if (layout?.classList.contains("mobile-nav-open")) {
-              layout.classList.remove("mobile-nav-open");
-              $("mobileNavToggle")?.setAttribute("aria-expanded", "false");
-            }
+            setMobileToolsOpen(false);
           }),
         );
       $("mobileNavToggle")?.addEventListener("click", () => {
@@ -6421,18 +7536,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       function setMobileToolsOpen(open) {
         const shell = $("appShell");
         const toggle = $("mobileToolsToggle");
+        const layout = document.querySelector(".layout");
         if (!shell || !toggle) return;
         shell.classList.toggle("mobile-tools-open", open);
+        layout?.classList.toggle("mobile-nav-open", open);
         toggle.setAttribute("aria-expanded", String(open));
         toggle.setAttribute(
           "aria-label",
           open
             ? languageConfig.toolLanguage === "zh"
-              ? "关闭项目工具"
-              : "Close project tools"
+              ? "关闭审核视图"
+              : "Close review views"
             : languageConfig.toolLanguage === "zh"
-              ? "打开项目工具"
-              : "Open project tools",
+              ? "打开审核视图"
+              : "Open review views",
         );
       }
       $("mobileToolsToggle")?.addEventListener("click", () => {
@@ -6445,6 +7562,45 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (event.target.closest("button") && !event.target.closest(".project-menu summary"))
           setMobileToolsOpen(false);
       });
+      function syncMobileContainers() {
+        const mobile = mobileDeckMedia.matches;
+        const actions = $("mobileToolsPanel");
+        const sidebar = $("reviewSidebar");
+        const appbar = document.querySelector(".appbar");
+        const toolbar = document.querySelector(".toolbar");
+        const filtersHost = $("mobileFiltersHost");
+        const main = document.querySelector("main.main");
+        if (mobile) {
+          if (actions && sidebar && !sidebar.contains(actions))
+            sidebar.appendChild(actions);
+          if (toolbar && filtersHost && !filtersHost.contains(toolbar))
+            filtersHost.appendChild(toolbar);
+        } else {
+          if (actions && appbar && !appbar.contains(actions))
+            appbar.appendChild(actions);
+          if (toolbar && main && !main.contains(toolbar)) {
+            const meta = main.querySelector(":scope > .meta");
+            main.insertBefore(toolbar, meta || main.firstChild);
+          }
+          setMobileToolsOpen(false);
+          $("mobileFiltersModal")?.classList.remove("open");
+        }
+      }
+      function closeMobileFilters() {
+        $("mobileFiltersModal").classList.remove("open");
+      }
+      $("mobileFiltersButton").addEventListener("click", () =>
+        $("mobileFiltersModal").classList.add("open"),
+      );
+      $("closeMobileFilters").addEventListener("click", closeMobileFilters);
+      $("applyMobileFilters").addEventListener("click", closeMobileFilters);
+      $("mobileFiltersModal").addEventListener("click", (event) => {
+        if (event.target.id === "mobileFiltersModal") closeMobileFilters();
+      });
+      syncMobileContainers();
+      if (typeof mobileDeckMedia.addEventListener === "function")
+        mobileDeckMedia.addEventListener("change", syncMobileContainers);
+      else mobileDeckMedia.addListener(syncMobileContainers);
       document.addEventListener("click", (event) => {
         const menu = $("projectMenu");
         if (menu?.open && !menu.contains(event.target)) menu.open = false;
@@ -6492,49 +7648,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         db = await openDB();
         if (db) {
           try {
-            autosaveFileHandle = await new Promise((resolve) => {
-              let req = db
-                .transaction(STORE, "readonly")
-                .objectStore(STORE)
-                .get("autosaveFileHandle");
-              req.onsuccess = () => resolve(req.result || null);
-              req.onerror = () => resolve(null);
-            });
-            if (autosaveFileHandle) {
-              let perm = await autosaveFileHandle.queryPermission({
-                mode: "readwrite",
-              });
-              setAutosaveStatus(
-                "Backup file remembered: " +
-                  autosaveFileHandle.name +
-                  " (direct autosave)" +
-                  (perm === "granted" ? "" : " — permission may need renewal"),
-                perm === "granted" ? "ok" : "",
-              );
-            } else {
-              autosaveDirectoryHandle = await new Promise((resolve) => {
-                let req = db
-                  .transaction(STORE, "readonly")
-                  .objectStore(STORE)
-                  .get("autosaveDirectoryHandle");
-                req.onsuccess = () => resolve(req.result || null);
-                req.onerror = () => resolve(null);
-              });
-              if (autosaveDirectoryHandle) {
-                let perm = await autosaveDirectoryHandle.queryPermission({
-                  mode: "readwrite",
-                });
-                setAutosaveStatus(
-                  "Tool folder remembered: " +
-                    autosaveDirectoryHandle.name +
-                    " (save/ will hold project JSON files)" +
-                    (perm === "granted"
-                      ? ""
-                      : " — permission may need renewal"),
-                  perm === "granted" ? "ok" : "",
-                );
-              }
-            }
+            // Folder/file autosave was retired when account-based cloud sync
+            // became the primary workflow. Remove remembered permissions.
+            await clearStoredHandle("autosaveFileHandle");
+            await clearStoredHandle("autosaveDirectoryHandle");
+            autosaveFileHandle = null;
+            autosaveDirectoryHandle = null;
           } catch (e) {
             autosaveDirectoryHandle = null;
             autosaveFileHandle = null;
@@ -6542,6 +7661,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
         let old = await restoreAutosave();
         if (old && old.tolgee && Array.isArray(old.rows) && old.rows.length) {
+          restoredCloudLink = old.cloud_sync || null;
           tolgee = old.tolgee;
           originalTolgeeJson = old.originalTolgeeJson
             ? clone(old.originalTolgeeJson)
@@ -6585,6 +7705,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("appShell").classList.add("hidden");
         }
         render();
+        await initializeCloud();
       })();
 
       if (

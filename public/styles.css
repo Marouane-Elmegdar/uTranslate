@@ -2611,27 +2611,46 @@
         .mobile-deck-stack {
           position: absolute;
           z-index: 0;
-          inset: 8px 6px calc(24px + var(--deck-depth, 0px));
+          inset: 12px 1px calc(24px + var(--deck-depth, 0px));
           pointer-events: none;
         }
         .mobile-deck-stack span {
           position: absolute;
           inset: 0;
           display: block;
-          border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line));
+          border: 2px solid color-mix(in srgb, var(--blue) 38%, var(--line));
           border-radius: 14px;
           background: color-mix(in srgb, var(--surface, #fff) 94%, var(--blue) 6%);
-          box-shadow: 0 9px 24px rgba(18, 39, 70, 0.12);
+          box-shadow: 0 10px 26px rgba(18, 39, 70, 0.2);
           transform-origin: top center;
         }
         .mobile-deck-list .item.mobile-deck-active {
-          z-index: 3;
+          z-index: var(--deck-z, 23);
           margin: 0;
           overflow: hidden;
           touch-action: none;
           cursor: grab;
           transform-origin: 50% 92%;
           box-shadow: 0 15px 34px rgba(18, 39, 70, 0.22);
+        }
+        .mobile-deck-list .item.mobile-deck-preloaded {
+          position: absolute;
+          top: 8px;
+          right: 6px;
+          left: 6px;
+          z-index: var(--deck-z, 1);
+          margin: 0;
+          overflow: hidden;
+          pointer-events: none;
+          user-select: none;
+          transform: translate3d(0, var(--deck-offset, 5px), 0)
+            scale(var(--deck-scale, .995))
+            rotate(var(--deck-rotation, 0deg));
+          transform-origin: 50% 92%;
+          border-color: color-mix(in srgb, var(--blue) 38%, var(--line));
+          background: var(--surface, #fff);
+          box-shadow: 0 11px 26px rgba(18, 39, 70, 0.2);
+          contain: layout paint style;
         }
         .mobile-deck-list .item.mobile-deck-active.is-throwing {
           pointer-events: none;
@@ -2651,10 +2670,10 @@
         }
 
         /* Mobile cards show the review essentials without a long page. */
-        .mobile-deck-active .itemhead {
+        .mobile-deck-card .itemhead {
           padding: 10px 11px;
         }
-        .mobile-deck-active .zh {
+        .mobile-deck-card .zh {
           font-size: 14px;
           line-height: 1.38;
           display: -webkit-box;
@@ -2662,13 +2681,13 @@
           -webkit-box-orient: vertical;
           -webkit-line-clamp: 3;
         }
-        .mobile-deck-active .source-line .zh {
+        .mobile-deck-card .source-line .zh {
           flex: 1 1 auto;
         }
-        .mobile-deck-active .key {
+        .mobile-deck-card .key {
           font-size: 10px;
         }
-        .mobile-deck-active .mobile-profile-button {
+        .mobile-deck-card .mobile-profile-button {
           display: inline-grid;
           width: 30px;
           height: 30px;
@@ -2681,24 +2700,24 @@
           color: var(--blue);
           font-weight: 900;
         }
-        .mobile-deck-active .object-id-meta,
-        .mobile-deck-active .edit-hint,
-        .mobile-deck-active .cardfoot,
-        .mobile-deck-active .screenshots,
-        .mobile-deck-active .reason-desktop,
-        .mobile-deck-active .context-desktop {
+        .mobile-deck-card .object-id-meta,
+        .mobile-deck-card .edit-hint,
+        .mobile-deck-card .cardfoot,
+        .mobile-deck-card .screenshots,
+        .mobile-deck-card .reason-desktop,
+        .mobile-deck-card .context-desktop {
           display: none;
         }
-        .mobile-deck-active .cols,
-        .mobile-deck-active .cols.cols-unchanged {
+        .mobile-deck-card .cols,
+        .mobile-deck-card .cols.cols-unchanged {
           gap: 8px;
           padding: 9px 10px;
         }
-        .mobile-deck-active .label {
+        .mobile-deck-card .label {
           margin-bottom: 4px;
           font-size: 9px;
         }
-        .mobile-deck-active .panel {
+        .mobile-deck-card .panel {
           min-height: 0;
           max-height: 5.8em;
           padding: 9px 10px;
@@ -2709,7 +2728,7 @@
           -webkit-box-orient: vertical;
           -webkit-line-clamp: 4;
         }
-        .mobile-deck-active .panel:has(.icu-card-preview-note) {
+        .mobile-deck-card .panel:has(.icu-card-preview-note) {
           display: block;
           max-height: none;
           overflow: visible;
@@ -2848,3 +2867,458 @@
           transition: none !important;
         }
       }
+
+      .mobile-progress,
+      .mobile-filters-button {
+        display: none;
+      }
+
+      /* Final phone layout overrides. Kept last so desktop styles remain unchanged. */
+      @media (max-width: 700px) {
+        html,
+        body {
+          width: 100%;
+          max-width: 100%;
+          overflow-x: hidden;
+        }
+        .app-shell,
+        .layout,
+        .main,
+        .head,
+        .mobile-deck-bar,
+        .mobile-deck-list,
+        .mobile-deck-list .item,
+        .setup-screen,
+        .setup-layout,
+        .setup-card {
+          min-width: 0;
+          max-width: 100%;
+        }
+        .appbar {
+          position: sticky;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 44px;
+          width: 100%;
+          max-width: 100vw;
+          height: 70px;
+          min-height: 70px;
+          padding: 8px 10px;
+          gap: 10px;
+        }
+        .appbar .brand,
+        .mobile-nav-toggle {
+          display: none !important;
+        }
+        .mobile-progress {
+          display: grid;
+          align-self: stretch;
+          align-content: center;
+          min-width: 0;
+          gap: 6px;
+        }
+        .mobile-progress-copy {
+          display: flex;
+          min-width: 0;
+          align-items: baseline;
+          gap: 8px;
+          color: #fff;
+        }
+        .mobile-progress-copy strong {
+          flex: none;
+          font-size: 18px;
+          line-height: 1;
+        }
+        .mobile-progress-copy span {
+          min-width: 0;
+          overflow: hidden;
+          color: rgba(255,255,255,.78);
+          font-size: 11px;
+          font-weight: 700;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .mobile-progress-track {
+          height: 5px;
+          overflow: hidden;
+          border-radius: 99px;
+          background: rgba(255,255,255,.2);
+        }
+        .mobile-progress-track span {
+          display: block;
+          width: 0;
+          height: 100%;
+          border-radius: inherit;
+          background: #fff;
+          transition: width .2s ease;
+        }
+        .mobile-tools-toggle,
+        .mobile-tools-open .mobile-tools-toggle {
+          position: relative;
+          top: auto;
+          right: auto;
+          z-index: 160;
+          display: block;
+          width: 44px;
+          height: 44px;
+          padding: 0;
+          border: 2px solid rgba(255,255,255,.78);
+          border-radius: 12px;
+          background-color: #fff;
+          background-image: url("./app-icon.svg");
+          background-position: center;
+          background-repeat: no-repeat;
+          background-size: cover;
+          box-shadow: 0 5px 15px rgba(0,0,0,.24);
+        }
+        .mobile-tools-toggle span {
+          display: none !important;
+        }
+        .mobile-tools-open .mobile-tools-toggle {
+          position: fixed;
+          top: 12px;
+          right: 12px;
+        }
+        .mobile-tools-backdrop {
+          z-index: 145;
+          background: rgba(5,12,24,.52);
+          backdrop-filter: none;
+        }
+        .layout > aside#reviewSidebar {
+          position: fixed;
+          z-index: 150;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          left: auto;
+          display: flex;
+          width: min(88vw, 360px);
+          height: 100dvh;
+          max-height: none;
+          padding: 70px 14px 20px;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          background: #172744;
+          box-shadow: -18px 0 42px rgba(4,12,27,.42);
+          transform: translateX(105%);
+          transition: transform .26s cubic-bezier(.22,.82,.32,1);
+        }
+        .layout.mobile-nav-open > aside#reviewSidebar {
+          display: flex;
+          transform: translateX(0);
+        }
+        #reviewSidebar .bar-actions {
+          position: static;
+          z-index: auto;
+          display: flex;
+          width: 100%;
+          height: auto;
+          margin-top: 18px;
+          padding: 16px 0 0;
+          border-top: 1px solid #354a6c;
+          overflow: visible;
+          background: transparent;
+          box-shadow: none;
+          transform: none;
+        }
+        #reviewSidebar .bar-actions > button,
+        #reviewSidebar .bar-actions > label,
+        #reviewSidebar .bar-actions > details {
+          flex: none;
+        }
+        #reviewSidebar .project-menu-popover {
+          background: #fff;
+        }
+        #reviewSidebar .top-autosave {
+          color: #cbd7eb;
+        }
+        html.native-app #autosaveFileTop,
+        html.native-app #setupFolderStep {
+          display: none !important;
+        }
+        html.native-app .sidebar-help .sidebox:last-child {
+          font-size: 0;
+        }
+        html.native-app .sidebar-help .sidebox:last-child::after {
+          content: "Progress saves instantly in the app and is also backed up automatically in Documents/uTranslate/autosave/.";
+          font-size: 12px;
+        }
+
+        .main {
+          padding: 13px 10px 34px;
+        }
+        .head {
+          margin: 0 0 10px;
+        }
+        .head .eyebrow,
+        .head p,
+        #notice,
+        .stats {
+          display: none !important;
+        }
+        .head h1 {
+          margin: 0;
+          font-size: 21px;
+          line-height: 1.25;
+          overflow-wrap: anywhere;
+          white-space: normal;
+        }
+        .mobile-filters-button {
+          display: flex;
+          width: 100%;
+          margin: 0 0 9px;
+          align-items: center;
+          justify-content: center;
+          border-color: color-mix(in srgb, var(--blue) 38%, var(--line));
+          background: color-mix(in srgb, var(--surface, #fff) 88%, var(--blue) 12%);
+          color: var(--ink);
+        }
+        #mobileFiltersModal {
+          align-items: flex-end;
+          padding: 0;
+        }
+        #mobileFiltersModal .mobile-filters-modal {
+          width: 100%;
+          max-height: 88dvh;
+          margin: 0;
+          border-radius: 20px 20px 0 0;
+          overflow: auto;
+        }
+        #mobileFiltersHost .toolbar {
+          display: grid;
+          grid-template-columns: 1fr;
+          gap: 10px;
+          margin: 0;
+          padding: 2px 0;
+          border: 0;
+          background: transparent;
+          box-shadow: none;
+        }
+        #mobileFiltersHost .toolbar > * {
+          width: 100%;
+          min-width: 0;
+        }
+        #mobileFiltersHost .search-scope-menu {
+          position: static;
+          width: 100%;
+          margin-top: 6px;
+          box-shadow: none;
+        }
+
+        .mobile-deck-bar:not([hidden]) {
+          grid-template-columns: minmax(0,1fr) auto;
+        }
+        .mobile-deck-actions {
+          grid-column: 1 / -1;
+          display: grid;
+          grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+          gap: 8px;
+        }
+        .mobile-deck-actions button {
+          min-width: 0;
+          min-height: 42px;
+          white-space: normal;
+        }
+        #mobileUnableButton {
+          border-color: #e2b764;
+          background: #fff3d8;
+          color: #7b4c05;
+        }
+        #mobileSkipButton {
+          background: #315e9f;
+          border-color: #315e9f;
+        }
+        .mobile-deck-list {
+          min-height: 420px;
+          padding-bottom: calc(30px + var(--deck-depth, 0px));
+          perspective: 1300px;
+        }
+        .mobile-deck-stack span {
+          border: 2px solid color-mix(in srgb, var(--blue) 34%, var(--line));
+          background: color-mix(in srgb, var(--surface, #fff) 86%, var(--blue) 14%);
+          box-shadow: 0 10px 24px rgba(18,39,70,.2);
+        }
+        .mobile-deck-list .item.mobile-deck-active {
+          overflow: hidden;
+          touch-action: pan-y;
+          box-shadow: 0 18px 38px rgba(18,39,70,.3);
+        }
+      }
+
+      /* Optional Supabase account and cross-device synchronization. */
+      .cloud-setup-controls {
+        display: grid;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .cloud-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 30px;
+        padding: 5px 9px;
+        border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface) 86%, transparent);
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.2;
+      }
+      .cloud-status::before {
+        content: "";
+        width: 8px;
+        height: 8px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        background: #8b98a8;
+      }
+      .cloud-status.ok::before { background: #25935b; }
+      .cloud-status.syncing::before {
+        background: #d88b18;
+        animation: cloud-pulse 0.9s ease-in-out infinite alternate;
+      }
+      .cloud-status.error::before,
+      .cloud-status.conflict::before { background: #c74343; }
+      @keyframes cloud-pulse { to { opacity: 0.3; } }
+      .top-cloud-status { max-width: 180px; }
+      .cloud-auth-modal { width: min(460px, calc(100vw - 28px)); }
+      .cloud-list-modal { width: min(900px, calc(100vw - 28px)); }
+      .cloud-field {
+        display: grid;
+        gap: 6px;
+        margin: 14px 0;
+        font-weight: 700;
+      }
+      .cloud-field input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 11px 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+      }
+      .cloud-password-control {
+        position: relative;
+        display: block;
+      }
+      .cloud-password-control input {
+        padding-right: 48px;
+      }
+      .password-visibility {
+        position: absolute;
+        top: 50%;
+        right: 5px;
+        width: 38px;
+        height: 36px;
+        padding: 0;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 17px;
+        line-height: 1;
+        transform: translateY(-50%);
+      }
+      .password-visibility:hover,
+      .password-visibility:focus-visible,
+      .password-visibility.is-visible {
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        color: var(--accent);
+      }
+      .cloud-project-list {
+        display: grid;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .cloud-project-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: center;
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--surface) 94%, var(--workspace-bg));
+      }
+      .cloud-project-card h3 { margin: 0 0 4px; font-size: 15px; }
+      .cloud-project-meta,
+      .cloud-project-progress { color: var(--muted); font-size: 12px; }
+      .cloud-project-progress { margin-top: 7px; }
+      .cloud-ready { color: #19784b; font-weight: 800; }
+      .cloud-not-ready { color: #a65f14; font-weight: 800; }
+      .cloud-admin-summary {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .cloud-team-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: end;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: 10px 0 14px;
+      }
+      .cloud-team-toolbar label {
+        display: grid;
+        gap: 5px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .cloud-team-toolbar select {
+        min-width: 190px;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--ink);
+      }
+      .cloud-admin-summary span {
+        padding: 7px 10px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface) 86%, var(--workspace-bg));
+        border: 1px solid var(--line);
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .cloud-progress-track {
+        height: 6px;
+        overflow: hidden;
+        margin-top: 6px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--line) 75%, transparent);
+      }
+      .cloud-progress-track span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+      }
+      @media (max-width: 700px) {
+        .top-cloud-status { max-width: none; width: 100%; box-sizing: border-box; }
+        .cloud-project-card { grid-template-columns: 1fr; }
+        .cloud-project-card > button { width: 100%; }
+      }
+      .cloud-project-actions {
+        display: grid;
+        gap: 7px;
+        min-width: 150px;
+      }
+      .cloud-assignment-list {
+        display: grid;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .cloud-assignment-option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--surface) 94%, var(--workspace-bg));
+      }
+      .cloud-assignment-option input { width: 18px; height: 18px; }
+      .cloud-assignment-option small { color: var(--muted); }
