@@ -1,4 +1,5 @@
-const CACHE_NAME = "utranslate-mobile-v9-enter-save";
+const CACHE_NAME = "utranslate-mobile-v17-cloud-main-menu";
+const SCREENSHOT_CACHE_NAME = "utranslate-tolgee-screenshots-v1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -27,7 +28,16 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (key) =>
+                key !== CACHE_NAME && key !== SCREENSHOT_CACHE_NAME,
+            )
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -35,6 +45,29 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const requestUrl = new URL(event.request.url);
+  if (
+    event.request.destination === "image" &&
+    requestUrl.origin === "https://translation.ulearning.app" &&
+    requestUrl.pathname.startsWith("/screenshots/")
+  ) {
+    event.respondWith(
+      caches.open(SCREENSHOT_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        if (cached) return cached;
+        try {
+          const response = await fetch(event.request);
+          if (response.ok || response.type === "opaque")
+            cache.put(event.request, response.clone()).catch(() => {});
+          return response;
+        } catch (error) {
+          const fallback = await cache.match(event.request);
+          if (fallback) return fallback;
+          throw error;
+        }
+      }),
+    );
+    return;
+  }
   if (requestUrl.origin !== self.location.origin) return;
   event.respondWith(
     fetch(event.request)

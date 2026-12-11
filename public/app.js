@@ -95,6 +95,58 @@
           ? "此键没有截图。"
           : "No screenshot for this key.";
       }
+      const preloadedScreenshotUrls = new Set();
+      const preloadingScreenshotUrls = new Set();
+      function preloadScreenshotUrl(url) {
+        return new Promise((resolve) => {
+          const image = new Image();
+          let settled = false;
+          const finish = (loaded) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            image.onload = null;
+            image.onerror = null;
+            preloadingScreenshotUrls.delete(url);
+            if (loaded) preloadedScreenshotUrls.add(url);
+            resolve(loaded);
+          };
+          const timeout = setTimeout(() => finish(false), 30000);
+          image.decoding = "async";
+          image.onload = () => finish(true);
+          image.onerror = () => finish(false);
+          image.src = url;
+        });
+      }
+      function preloadScreenshotsForRows(pageRows) {
+        const urls = [
+          ...new Set(
+            (Array.isArray(pageRows) ? pageRows : []).flatMap((row) =>
+              (Array.isArray(row?.screenshots) ? row.screenshots : [])
+                .map((screenshot) => screenshotImageUrl(screenshot))
+                .filter(Boolean),
+            ),
+          ),
+        ].filter(
+          (url) =>
+            !preloadedScreenshotUrls.has(url) &&
+            !preloadingScreenshotUrls.has(url),
+        );
+        if (!urls.length) return;
+        urls.forEach((url) => preloadingScreenshotUrls.add(url));
+        let next = 0;
+        const worker = async () => {
+          while (next < urls.length) {
+            const url = urls[next++];
+            await preloadScreenshotUrl(url);
+          }
+        };
+        Promise.all(
+          Array.from({ length: Math.min(4, urls.length) }, worker),
+        ).catch((error) =>
+          logClientError("Page screenshot preload failed", error),
+        );
+      }
       const ICU = window.UTranslateICU;
       if (!ICU)
         throw Error("The embedded ICU validation library could not be loaded.");
@@ -204,54 +256,6 @@
         if (!candidate.isIcu)
           return { isIcu: false, valid: true, error: "", analysis: candidate };
 
-        let source;
-        try {
-          source = ICU.analyze(String(row?.chinese ?? ""), icuLocale("base"));
-        } catch (error) {
-          return {
-            isIcu: true,
-            valid: false,
-            error: `The source text cannot be checked as ICU: ${error.message || error}`,
-            analysis: candidate,
-          };
-        }
-        const sourceArgs = source.arguments || {};
-        const targetArgs = candidate.arguments || {};
-        const missing = Object.keys(sourceArgs).filter(
-          (name) => !Object.prototype.hasOwnProperty.call(targetArgs, name),
-        );
-        const added = Object.keys(targetArgs).filter(
-          (name) => !Object.prototype.hasOwnProperty.call(sourceArgs, name),
-        );
-        if (missing.length)
-          return {
-            isIcu: true,
-            valid: false,
-            error: `The ICU translation is missing source variable${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}.`,
-            analysis: candidate,
-          };
-        if (added.length)
-          return {
-            isIcu: true,
-            valid: false,
-            error: `The ICU translation adds variable${added.length === 1 ? "" : "s"} not present in the source: ${added.join(", ")}.`,
-            analysis: candidate,
-          };
-        for (const [name, sourceType] of Object.entries(sourceArgs)) {
-          const targetType = targetArgs[name];
-          if (
-            ["date", "time", "select", "plural", "selectordinal"].includes(
-              sourceType,
-            ) &&
-            sourceType !== targetType
-          )
-            return {
-              isIcu: true,
-              valid: false,
-              error: `Variable "${name}" is ${sourceType} in the source but ${targetType} in the target.`,
-              analysis: candidate,
-            };
-        }
         return { isIcu: true, valid: true, error: "", analysis: candidate };
       }
       function serializeIcuLiteral(value, inPlural = false) {
@@ -432,7 +436,9 @@
         cloudChangeRevision = 0,
         cloudSyncedRevision = 0,
         teamCloudRecords = [],
+        adminCloudRecords = [],
         activeAssignmentWorkspace = null,
+        activeCloudReuploadRecord = null,
         cloudSyncQueue = Promise.resolve();
       const CLOUD_DEVICE_ID_KEY = "utranslate-cloud-device-id-v1";
       let cloudDeviceId = "";
@@ -1017,7 +1023,6 @@
         text("setupLegacyImportHelp", "legacyImportHelp");
         text("setupDoubleCheck", "doubleCheck");
         text("setupGenerateFinalPackage", "generateFinalPackage");
-        text("workspaceGenerateFinalPackage", "generateFinalPackage");
         text("setupImportScreenshots", "screenshotsBtn");
         text("setupSkipScreenshots", "skipShots");
         text("setupFolderTitle", "folderTitle");
@@ -1031,16 +1036,10 @@
         text("autosaveFileTop", "chooseToolFolder");
         text("backupTop", "backup");
         text("restoreTop", "restoreTop");
-        text("resetTop", "clear");
         text("liveLanguageLabelText", "liveLanguage");
         const projectMenuLabel = $("projectMenuLabel");
         if (projectMenuLabel)
           projectMenuLabel.textContent = zh ? "项目" : "Project";
-        const sidebarHelpLabel = $("sidebarHelpLabel");
-        if (sidebarHelpLabel)
-          sidebarHelpLabel.textContent = zh
-            ? "帮助和本地存储"
-            : "Help & local storage";
         const mobileNavToggle = $("mobileNavToggle");
         if (mobileNavToggle)
           mobileNavToggle.textContent = zh ? "审核视图" : "Review views";
@@ -1197,8 +1196,8 @@
         text(
           "icuToolsHelp",
           zh
-            ? "为每个适用变量添加基数或序数规则，然后在保存前分别测试每个变量并验证组合消息。"
-            : "Add a cardinal or ordinal rule to each applicable variable, then test every variable independently and validate the combined message before saving.",
+            ? "根据正在编辑的译文，为每个适用变量添加基数或序数规则，然后在保存前分别测试每个变量并验证组合消息。源文本中的占位符不会限制 ICU 编辑。"
+            : "Add cardinal or ordinal rules using the translation being edited, then test every variable independently before saving. Source-text placeholders do not restrict ICU editing.",
         );
         text("icuVariableLabel", zh ? "数量变量" : "Quantity variable");
         text("icuRuleTypeLabel", zh ? "规则类型" : "Rule type");
@@ -1278,20 +1277,6 @@
         if (editHeading) editHeading.textContent = tr("editTitle");
         const editLabel = document.querySelector('label[for="editText"]');
         if (editLabel) editLabel.textContent = tr("editLabel");
-        const sideboxes = document.querySelectorAll(".sidebox");
-        if (sideboxes.length) {
-          if (zh) {
-            sideboxes[0].innerHTML =
-              "<b>安全交接流程</b>1. 打开合并的审核工作区 JSON。<br>2. Tolgee 截图链接会自动加载。<br>3. 逐条审核。<br>4. 导出并分享单个最终文件。<br>5. 使用“生成最终包”创建最终 JSON 和审核报告。<br><br>此 HTML 工具不会调用 AI/API，也不使用 Tolgee 凭据。";
-            sideboxes[1].innerHTML =
-              "<b>在线同步 + 手动备份</b>登录后的项目会同步到团队工作区并可跨设备继续。仍可随时下载手动备份。";
-          } else {
-            sideboxes[0].innerHTML =
-              "<b>Safe hand-off workflow</b>1. Open the combined review workspace JSON.<br>2. Tolgee screenshot links load automatically.<br>3. Decide page by page.<br>4. Export and share the single final file.<br>5. Use Generate final package to create the final JSON and review report.<br><br>No AI/API calls or Tolgee credentials are used in this HTML file.";
-            sideboxes[1].innerHTML =
-              "<b>Online sync + manual backup</b>Signed-in projects synchronize to the team workspace and can continue across devices. Manual backup downloads remain available.";
-          }
-        }
         const brandText = document.querySelector(".brand .brand-text");
         if (brandText)
           brandText.textContent = doubleCheckMode
@@ -1667,14 +1652,28 @@
         const mode = doubleCheckMode ? "double_check" : "review";
         return `${tolgee.project.id}:${base}:${target}:${mode}`;
       }
-      function workspaceProgressSummary() {
-        const total = rows.length;
-        const unable = rows.filter((row) => row?.unable_to_translate === true).length;
-        if (doubleCheckMode) {
-          const pending = rows.filter(
+      function rememberCurrentCloudLink() {
+        if (!cloudWorkspaceId) return;
+        restoredCloudLink = {
+          workspace_id: cloudWorkspaceId,
+          workspace_key: cloudWorkspaceKey,
+          owner_user_id: cloudWorkspaceOwnerId,
+          sync_version: cloudWorkspaceVersion,
+        };
+      }
+      function workspaceProgressSummaryForRows(sourceRows, isDoubleCheck = false) {
+        const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : []).map(
+          normalizePersistedRow,
+        );
+        const total = normalizedRows.length;
+        const unable = normalizedRows.filter(
+          (row) => row?.unable_to_translate === true,
+        ).length;
+        if (isDoubleCheck) {
+          const pending = normalizedRows.filter(
             (row) => !row.doubleChecked && !row.unable_to_translate,
           ).length;
-          const completed = rows.filter(
+          const completed = normalizedRows.filter(
             (row) => row.doubleChecked && !row.unable_to_translate,
           ).length;
           return {
@@ -1685,13 +1684,13 @@
             unchecked_unchanged_entries: 0,
           };
         }
-        const pending = rows.filter(
+        const pending = normalizedRows.filter(
           (row) =>
             statusOf(row) === "pending" &&
             differs(row) &&
             !row.unable_to_translate,
         ).length;
-        const unchecked = rows.filter(isUncheckedUnchangedProposal).length;
+        const unchecked = normalizedRows.filter(isUncheckedUnchangedProposal).length;
         return {
           total_entries: total,
           completed_entries: Math.max(0, total - pending - unchecked - unable),
@@ -1699,6 +1698,9 @@
           unable_to_translate_entries: unable,
           unchecked_unchanged_entries: unchecked,
         };
+      }
+      function workspaceProgressSummary() {
+        return workspaceProgressSummaryForRows(rows, doubleCheckMode);
       }
       function setCloudStatus(message, kind = "") {
         [$("cloudSyncStatus"), $("setupCloudStatus")].forEach((element) => {
@@ -1721,7 +1723,7 @@
             : "Sign in";
         });
         [$("setupCloudProjects"), $("cloudProjectsTop")].forEach((button) => {
-          if (button) button.hidden = !signedIn;
+          if (button) button.hidden = !signedIn || admin;
         });
         [$("setupAdminDashboard"), $("cloudAdminTop")].forEach((button) => {
           if (button) button.hidden = !admin;
@@ -1793,9 +1795,65 @@
           cloudWorkspaceKey = restoredCloudLink.workspace_key || currentCloudWorkspaceKey();
           cloudWorkspaceVersion = restoredCloudLink.sync_version ?? null;
           cloudWorkspaceOwnerId = restoredCloudLink.owner_user_id || cloudUser.id;
+          const restoredVersion = cloudWorkspaceVersion;
+          const currentResult = await cloudClient
+            .from("review_workspaces")
+            .select("id,user_id,workspace_key,workflow_mode,workspace_data,sync_version,last_device_id,updated_at")
+            .eq("id", restoredCloudLink.workspace_id)
+            .maybeSingle();
+          if (currentResult.error)
+            logClientError("Cloud workspace version refresh failed", currentResult.error);
+          else if (currentResult.data) {
+            const current = currentResult.data;
+            const cloudCopyIsNewer =
+              String(current.sync_version ?? "") !==
+              String(restoredVersion ?? "");
+            if (
+              cloudCopyIsNewer &&
+              current.workspace_data?.tolgee &&
+              Array.isArray(current.workspace_data?.rows)
+            ) {
+              cloudHydrating = true;
+              try {
+                configureDoubleCheckMode(false);
+                importBackup(current.workspace_data);
+                if (current.workflow_mode === "double_check")
+                  configureDoubleCheckMode(true);
+                cloudWorkspaceId = current.id;
+                cloudWorkspaceKey =
+                  current.workspace_key || currentCloudWorkspaceKey();
+                cloudWorkspaceVersion = current.sync_version;
+                cloudWorkspaceOwnerId = current.user_id;
+                cloudBlockedWorkspaceKey = null;
+                finishSetup(true);
+                render();
+                await persist();
+                notify(
+                  "The newest cloud copy was restored before editing could continue.",
+                  6000,
+                );
+              } finally {
+                cloudHydrating = false;
+              }
+            } else {
+              cloudWorkspaceId = current.id;
+              cloudWorkspaceKey = current.workspace_key || cloudWorkspaceKey;
+              cloudWorkspaceVersion = current.sync_version;
+              cloudWorkspaceOwnerId = current.user_id;
+            }
+            restoredCloudLink = {
+              ...restoredCloudLink,
+              workspace_key: cloudWorkspaceKey,
+              owner_user_id: cloudWorkspaceOwnerId,
+              sync_version: cloudWorkspaceVersion,
+            };
+          }
         }
         updateCloudControls();
-        if (tolgee) queueCloudSync(workspaceSnapshot({ backup: true }));
+        if (tolgee && !cloudWorkspaceId)
+          queueCloudSync(workspaceSnapshot({ backup: true }));
+        else if (tolgee && cloudWorkspaceId)
+          setCloudStatus("Cloud synchronized", "ok");
       }
       async function initializeCloud() {
         if (!cloudClient) {
@@ -1806,8 +1864,19 @@
           const { data, error } = await cloudClient.auth.getSession();
           if (error) throw error;
           await loadCloudIdentity(data.session?.user || null);
-          cloudClient.auth.onAuthStateChange((_event, session) => {
+          cloudClient.auth.onAuthStateChange((event, session) => {
             setTimeout(() => {
+              if (
+                session?.user?.id &&
+                session.user.id === cloudUser?.id &&
+                (event === "TOKEN_REFRESHED" ||
+                  event === "INITIAL_SESSION" ||
+                  event === "SIGNED_IN")
+              ) {
+                cloudUser = session.user;
+                updateCloudControls();
+                return;
+              }
               loadCloudIdentity(session?.user || null).catch((error) => {
                 logClientError("Cloud account refresh failed", error);
                 setCloudStatus("Cloud account error", "error");
@@ -1822,7 +1891,7 @@
       function queueCloudSync(snapshot = null) {
         if (!cloudClient || !cloudUser || !tolgee || cloudHydrating) return;
         if (cloudBlockedWorkspaceKey === currentCloudWorkspaceKey()) {
-          setCloudStatus("Cloud conflict · open team projects", "conflict");
+          setCloudStatus("Cloud conflict · reopen from the dashboard", "conflict");
           return;
         }
         const revision = ++cloudChangeRevision;
@@ -1942,6 +2011,7 @@
             cloudWorkspaceVersion = inserted.data.sync_version;
             cloudWorkspaceOwnerId = inserted.data.user_id;
             cloudBlockedWorkspaceKey = null;
+            rememberCurrentCloudLink();
             markCloudRevisionSynced(revision);
             return;
           }
@@ -1958,10 +2028,44 @@
             .maybeSingle();
           if (updated.error) throw updated.error;
           if (!updated.data) {
+            const latestResult = await cloudClient
+              .from("review_workspaces")
+              .select("id,user_id,workspace_key,sync_version,last_device_id")
+              .eq("id", cloudWorkspaceId)
+              .maybeSingle();
+            if (latestResult.error) throw latestResult.error;
+            const latest = latestResult.data;
+            if (
+              latest &&
+              latest.last_device_id === cloudDeviceId &&
+              latest.sync_version != null
+            ) {
+              cloudWorkspaceVersion = latest.sync_version;
+              cloudWorkspaceOwnerId = latest.user_id;
+              cloudWorkspaceKey = latest.workspace_key || nextKey;
+              let retry = cloudClient
+                .from("review_workspaces")
+                .update(record)
+                .eq("id", cloudWorkspaceId)
+                .eq("sync_version", latest.sync_version);
+              const retried = await retry
+                .select("id,user_id,sync_version,updated_at")
+                .maybeSingle();
+              if (retried.error) throw retried.error;
+              if (retried.data) {
+                cloudWorkspaceVersion = retried.data.sync_version;
+                cloudWorkspaceOwnerId = retried.data.user_id;
+                cloudWorkspaceKey = nextKey;
+                cloudBlockedWorkspaceKey = null;
+                rememberCurrentCloudLink();
+                markCloudRevisionSynced(revision);
+                return;
+              }
+            }
             cloudBlockedWorkspaceKey = nextKey;
             setCloudStatus("Cloud conflict", "conflict");
             notify(
-              "Cloud sync stopped because this project changed on another device. Open Cloud projects to load the newest copy before continuing.",
+              "Cloud sync stopped because the saved cloud version is newer than this page. Reopen the project from the dashboard before continuing, so no newer work is overwritten.",
               10000,
             );
             return;
@@ -1970,6 +2074,7 @@
           cloudWorkspaceOwnerId = updated.data.user_id;
           cloudWorkspaceKey = nextKey;
           cloudBlockedWorkspaceKey = null;
+          rememberCurrentCloudLink();
         }
         markCloudRevisionSynced(revision);
       }
@@ -3038,6 +3143,7 @@
           : deckMode && mobileDeckState.complete
             ? mobileDeckCompleteHTML(arr.length)
             : `<div class="empty"><b>${esc(languageConfig.toolLanguage === "zh" ? "没有待复核条目" : "No entries in this view")}</b></div>`;
+        preloadScreenshotsForRows(chunk);
         if (deckMode && chunk.length) decorateMobileDeckCard();
       }
       function hasReviewDecision(r) {
@@ -3325,6 +3431,7 @@
           : deckMode && mobileDeckState.complete
             ? mobileDeckCompleteHTML(arr.length)
             : `<div class="empty"><b>${esc(tr("noStrings"))}</b>${rows.length ? esc(tr("tryFilter")) : esc(tr("noSourceLoaded"))}</div>`;
+        preloadScreenshotsForRows(chunk);
         if (deckMode && chunk.length) decorateMobileDeckCard();
         document.title =
           (tolgee?.project?.name || "ULearning") + " — Translation Review Desk";
@@ -3441,10 +3548,12 @@
         const sc = r?.screenshots?.[index];
         const imageUrl = screenshotImageUrl(sc);
         const stage = $("screenshotStage");
+        const loading = $("screenshotModalLoading");
         const unavailable = $("screenshotModalUnavailable");
         const counter = $("screenshotModalCounter");
         if (!imageUrl) {
           if (stage) stage.hidden = true;
+          if (loading) loading.hidden = true;
           if (counter) counter.hidden = true;
           if (unavailable) {
             unavailable.textContent = noScreenshotMessage();
@@ -3454,13 +3563,22 @@
         }
         $("screenshotModalTitle").textContent = `${languageConfig.toolLanguage === "zh" ? "截图" : "Screenshot"} · ${r.key}`;
         const image = $("screenshotModalImage");
+        if (stage) stage.hidden = false;
+        if (counter) counter.hidden = false;
+        if (unavailable) unavailable.hidden = true;
+        if (loading) loading.hidden = false;
+        image.classList.add("is-loading");
         image.onload = () => {
+          image.classList.remove("is-loading");
+          if (loading) loading.hidden = true;
           if (stage) stage.hidden = false;
           if (counter) counter.hidden = false;
           if (unavailable) unavailable.hidden = true;
         };
         image.onerror = () => {
           image.onerror = null;
+          image.classList.remove("is-loading");
+          if (loading) loading.hidden = true;
           image.removeAttribute("src");
           if (stage) stage.hidden = true;
           if (counter) counter.hidden = true;
@@ -3507,6 +3625,8 @@
       function closeScreenshot() {
         $("screenshotModal").classList.remove("open");
         $("screenshotModalImage").removeAttribute("src");
+        $("screenshotModalImage").classList.remove("is-loading");
+        $("screenshotModalLoading").hidden = true;
         activeScreenshotKey = null;
         activeScreenshotIndexes = [];
         activeScreenshotPosition = 0;
@@ -4230,10 +4350,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           activeContextProfileIndexes[activeContextProfilePosition];
         const screenshot = row?.screenshots?.[screenshotIndex];
         const gallery = $("contextProfileGallery");
+        const loading = $("contextProfileLoading");
         const noScreenshot = $("contextProfileNoScreenshot");
         const imageUrl = screenshotImageUrl(screenshot);
         if (!gallery || !imageUrl) {
           if (gallery) gallery.hidden = true;
+          if (loading) loading.hidden = true;
           if (noScreenshot) {
             noScreenshot.textContent = noScreenshotMessage();
             noScreenshot.hidden = false;
@@ -4243,12 +4365,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         gallery.hidden = false;
         if (noScreenshot) noScreenshot.hidden = true;
         const image = $("contextProfileImage");
+        if (loading) loading.hidden = false;
+        image.classList.add("is-loading");
         image.onload = () => {
+          image.classList.remove("is-loading");
+          if (loading) loading.hidden = true;
           gallery.hidden = false;
           if (noScreenshot) noScreenshot.hidden = true;
         };
         image.onerror = () => {
           image.onerror = null;
+          image.classList.remove("is-loading");
+          if (loading) loading.hidden = true;
           image.removeAttribute("src");
           gallery.hidden = true;
           if (noScreenshot) {
@@ -4307,6 +4435,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("contextModal").classList.remove("open");
         $("contextProfileGallery").hidden = true;
         $("contextProfileImage").removeAttribute("src");
+        $("contextProfileImage").classList.remove("is-loading");
+        $("contextProfileLoading").hidden = true;
         activeContextProfileKey = null;
         activeContextProfileIndexes = [];
         activeContextProfilePosition = 0;
@@ -4508,30 +4638,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("editText").value = seed;
           activeIcuToolsExpanded = looksLikeIcuRule(seed);
           updateIcuToolsVisibility();
-          let sourceAnalysis = { arguments: {} };
-          try {
-            sourceAnalysis = ICU.analyze(
-              String(r.chinese ?? ""),
-              icuLocale("base"),
-            );
-          } catch {}
           let targetAnalysis = { arguments: {}, rules: [] };
           try {
             targetAnalysis = ICU.analyze(String(seed ?? ""), icuLocale("target"));
           } catch {}
-          const sourceVariables = Object.keys(sourceAnalysis.arguments || {});
+          const targetVariables = Object.keys(targetAnalysis.arguments || {});
           const managedVariables = new Set(
             (targetAnalysis.rules || []).map((rule) => rule.variable),
           );
-          const previewVariables = [
-            ...new Set([
-              ...sourceVariables,
-              ...Object.keys(targetAnalysis.arguments || {}),
-            ]),
-          ];
+          const previewVariables = [...new Set(targetVariables)];
           const suggestedVariable =
-            sourceVariables.find((name) => !managedVariables.has(name)) ||
-            sourceVariables[0] ||
+            targetVariables.find((name) => !managedVariables.has(name)) ||
+            targetVariables[0] ||
             previewVariables[0] ||
             "count";
           $("icuVariableName").value = suggestedVariable;
@@ -5043,13 +5161,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const current = $("editText").value;
         const variable = $("icuVariableName").value.trim();
         try {
-          const source = ICU.analyze(
-            String(r.chinese ?? ""),
-            icuLocale("base"),
-          );
-          if (!Object.prototype.hasOwnProperty.call(source.arguments, variable))
+          const editedAnalysis = ICU.analyze(current, icuLocale("target"));
+          if (
+            !Object.prototype.hasOwnProperty.call(
+              editedAnalysis.arguments || {},
+              variable,
+            )
+          )
             throw Error(
-              `The source text does not contain {${variable}}. Use a variable already supplied by the application.`,
+              `The edited translation does not contain {${variable}}. Add that placeholder to the edited text before creating its ICU rule.`,
             );
           const ruleType = $("icuRuleType").value;
           const added = addTopLevelIcuRule(
@@ -5075,7 +5195,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           const managedVariables = new Set(
             (combinedAnalysis.rules || []).map((rule) => rule.variable),
           );
-          const nextVariable = Object.keys(source.arguments || {}).find(
+          const nextVariable = Object.keys(combinedAnalysis.arguments || {}).find(
             (name) => !managedVariables.has(name),
           );
           if (nextVariable) $("icuVariableName").value = nextVariable;
@@ -6006,8 +6126,26 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           );
         return readiness;
       }
-      function buildPackageFromFinalTransfer(data) {
-        validateFinalTransfer(data);
+      function buildPackageFromWorkspaceData(data, requireFinalTransfer = false) {
+        if (requireFinalTransfer) validateFinalTransfer(data);
+        else {
+          if (
+            !data ||
+            data.backup_schema_version !== 1 ||
+            !data.tolgee ||
+            !data.originalTolgeeJson ||
+            !Array.isArray(data.rows)
+          )
+            throw Error("This cloud project does not contain a complete review workspace.");
+          const readiness = finalTransferReadiness(data.rows);
+          if (
+            readiness.pendingChanged.length ||
+            readiness.unableToTranslate.length
+          )
+            throw Error(
+              `This project is not ready: ${readiness.pendingChanged.length} pending changed proposal(s) and ${readiness.unableToTranslate.length} unable-to-translate entry/entries remain.`,
+            );
+        }
         const previousState = {
           tolgee,
           originalTolgeeJson,
@@ -6033,6 +6171,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           rows = previousState.rows;
           languageConfig = previousState.languageConfig;
         }
+      }
+      function buildPackageFromFinalTransfer(data) {
+        return buildPackageFromWorkspaceData(data, true);
       }
       function chooseFinalTransferFile() {
         const input = $("finalTransferInput");
@@ -6480,10 +6621,6 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         openRestoreBackupModal("doubleCheck"),
       );
       $("setupGenerateFinalPackage").addEventListener(
-        "click",
-        chooseFinalTransferFile,
-      );
-      $("workspaceGenerateFinalPackage").addEventListener(
         "click",
         chooseFinalTransferFile,
       );
@@ -6956,7 +7093,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           throw Error("The account is no longer connected.");
         if (cloudBlockedWorkspaceKey === currentCloudWorkspaceKey())
           throw Error(
-            "This workspace has a cloud conflict. Open Team Projects and resolve it before signing out.",
+            "This workspace has a cloud conflict. Reopen it from the project dashboard before signing out.",
           );
         if (!cloudWorkspaceNeedsSync()) return false;
         clearTimeout(cloudSyncTimer);
@@ -6974,11 +7111,46 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           cloudBlockedWorkspaceKey === currentCloudWorkspaceKey()
         )
           throw Error(
-            "The workspace could not be linked to your cloud account. Open Team Projects and resolve the existing-project warning before signing out.",
+            "The workspace could not be linked to your cloud account. Open the project dashboard and resolve the existing-project warning before signing out.",
           );
         if (cloudWorkspaceNeedsSync())
           return flushActiveWorkspaceToCloud();
         return true;
+      }
+      async function returnToMainMenu() {
+        const logo = $("workspaceHomeLogo");
+        if (logo) logo.disabled = true;
+        try {
+          if (tolgee && cloudUser) {
+            if (cloudWorkspaceNeedsSync()) {
+              setCloudStatus("Saving before returning…", "syncing");
+              await flushActiveWorkspaceToCloud();
+            }
+            await clearActiveWorkspaceFromDevice();
+            setCloudStatus("Signed in", "ok");
+            notify(
+              "Returned to the main menu. The project remains saved in the cloud dashboard.",
+              6000,
+            );
+            return;
+          }
+          $("appShell").classList.add("hidden");
+          $("setupWizard").classList.remove("hidden");
+          refreshSetup();
+          notify(
+            "Returned to the main menu. This unsigned workspace remains in local browser recovery.",
+            6500,
+          );
+        } catch (error) {
+          logClientError("Return to main menu failed", error);
+          setCloudStatus("Could not return safely", "error");
+          notify(
+            `Could not return to the main menu safely: ${error.message || "cloud save failed"}`,
+            9000,
+          );
+        } finally {
+          if (logo) logo.disabled = false;
+        }
       }
       async function signOutOfCloud() {
         if (!cloudClient) return;
@@ -7023,16 +7195,23 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           0,
           Math.min(100, Number(record.completion_percent) || 0),
         );
+        const progressHue = Math.round((percent / 100) * 120);
+        const progressColor = `hsl(${progressHue} 72% 42%)`;
         const ready = record.ready_for_export === true;
         const owner = ownerLabel
-          ? `<div class="cloud-project-meta">Reviewer: ${esc(ownerLabel)}</div>`
+          ? `<div class="cloud-project-meta">Uploaded by: ${esc(ownerLabel)}</div>`
           : "";
-        const assigned = record.assigned_reviewers
-          ? `<div class="cloud-project-meta">Assigned: ${esc(record.assigned_reviewers)} (${Number(record.reviewer_count) || 0}/3)</div>`
-          : "";
+        const reviewerCount = Math.max(0, Number(record.reviewer_count) || 0);
+        const assigned = `<div class="cloud-project-meta">Reviewers: ${esc(record.assigned_reviewers || "None assigned")} (${reviewerCount}/3)</div>`;
         const openButton = `<button class="${canOpen ? "primary" : "utility"}" ${canOpen ? `data-cloud-open="${esc(record.id)}"` : "disabled"}>${canOpen ? "Continue" : "Assigned to another reviewer"}</button>`;
         const assignmentButton = adminControls
           ? `<button class="utility" data-cloud-assign="${esc(record.id)}">Manage reviewers</button>`
+          : "";
+        const reuploadButton = adminControls
+          ? `<button class="utility" data-cloud-reupload="${esc(record.id)}">Re-upload</button>`
+          : "";
+        const packageButton = adminControls && ready
+          ? `<button class="utility" data-cloud-package="${esc(record.id)}">Generate final package</button>`
           : "";
         return `<article class="cloud-project-card">
           <div>
@@ -7041,10 +7220,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             ${assigned}
             <div class="cloud-project-meta">Project ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? "Double check" : "Review")}</div>
             <div class="cloud-project-progress">${percent.toFixed(1)}% complete · ${record.completed_entries}/${record.total_entries} completed · ${record.pending_entries} pending · ${record.unable_to_translate_entries} unable · ${record.unchecked_unchanged_entries} unchecked unchanged</div>
-            <div class="cloud-progress-track" aria-hidden="true"><span style="width:${percent}%"></span></div>
+            <div class="cloud-progress-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent}%;background:${progressColor}"></span></div>
             <div class="cloud-project-meta">Updated ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${ready ? "Ready for export" : "Not ready for export"}</span></div>
           </div>
-          <div class="cloud-project-actions">${openButton}${assignmentButton}</div>
+          <div class="cloud-project-actions">${openButton}${packageButton}${reuploadButton}${assignmentButton}</div>
         </article>`;
       }
       function renderTeamCloudProjects() {
@@ -7098,20 +7277,46 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : await cloudClient.rpc("list_team_workspace_summaries");
           if (result.error) throw result.error;
           let profiles = new Map();
+          let members = [];
           if (adminView) {
-            const profileResult = await cloudClient
-              .from("profiles")
-              .select("id,email,display_name");
+            const [profileResult, memberResult] = await Promise.all([
+              cloudClient.from("profiles").select("id,email,display_name"),
+              cloudClient
+                .from("review_workspace_members")
+                .select("workspace_id,user_id,created_at")
+                .order("created_at", { ascending: true }),
+            ]);
             if (profileResult.error) throw profileResult.error;
+            if (memberResult.error) throw memberResult.error;
             profiles = new Map(
               (profileResult.data || []).map((profile) => [
                 profile.id,
                 profile.display_name || profile.email || profile.id,
               ]),
             );
+            members = memberResult.data || [];
           }
-          const records = result.data || [];
+          let records = result.data || [];
           if (adminView) {
+            const memberIdsByWorkspace = new Map();
+            members.forEach((member) => {
+              if (!memberIdsByWorkspace.has(member.workspace_id))
+                memberIdsByWorkspace.set(member.workspace_id, []);
+              const ids = memberIdsByWorkspace.get(member.workspace_id);
+              if (!ids.includes(member.user_id)) ids.push(member.user_id);
+            });
+            records = records.map((record) => {
+              const reviewerIds = memberIdsByWorkspace.get(record.id) || [];
+              return {
+                ...record,
+                assigned_reviewer_ids: reviewerIds,
+                assigned_reviewers: reviewerIds.length
+                  ? reviewerIds.map((id) => profiles.get(id) || id).join(", ")
+                  : "",
+                reviewer_count: reviewerIds.length,
+              };
+            });
+            adminCloudRecords = records;
             list.innerHTML = records.length
               ? records
                   .map((record) =>
@@ -7125,7 +7330,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                   .join("")
               : '<div class="empty"><b>No synchronized projects yet.</b></div>';
             const ready = records.filter((record) => record.ready_for_export).length;
-            const reviewers = new Set(records.map((record) => record.user_id)).size;
+            const reviewers = new Set(
+              records.flatMap((record) => record.assigned_reviewer_ids || []),
+            ).size;
             $("cloudAdminSummary").innerHTML = `<span>${records.length} projects</span><span>${reviewers} reviewers</span><span>${ready} ready for export</span>`;
           } else {
             teamCloudRecords = records;
@@ -7139,6 +7346,171 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           logClientError("Cloud project listing failed", error);
           list.innerHTML = "";
           errorBox.textContent = error.message || "Could not load cloud projects.";
+        }
+      }
+      function cloudWorkspaceIdentity(data) {
+        const config = data?.languageConfig || data?.tolgee?.review_config || {};
+        const project = data?.tolgee?.project || {};
+        return {
+          projectId: String(project.id ?? "").trim(),
+          projectName: String(project.name ?? "").trim(),
+          baseTag: String(
+            config.baseTag ||
+              config.baseCode ||
+              project.base_language_tag ||
+              "",
+          ).trim(),
+          targetTag: String(
+            config.targetTag ||
+              config.targetCode ||
+              project.target_language_tag ||
+              "",
+          ).trim(),
+          workflowMode:
+            data?.workflowMode === "double_check" ||
+            data?.workflow_mode === "double_check"
+              ? "double_check"
+              : "review",
+        };
+      }
+      async function reuploadCloudWorkspace(file) {
+        const record = activeCloudReuploadRecord;
+        activeCloudReuploadRecord = null;
+        if (!record || !file || cloudRole !== "admin") return;
+        const errorBox = $("cloudAdminError");
+        errorBox.textContent = "";
+        try {
+          const backup = await readFile(file);
+          if (
+            !backup ||
+            backup.backup_schema_version !== 1 ||
+            !backup.tolgee ||
+            !Array.isArray(backup.rows)
+          )
+            throw Error(
+              "Choose a valid proposal workspace, progress backup, or final-transfer JSON created for this tool.",
+            );
+          validateProposalWorkspace(backup);
+          const identity = cloudWorkspaceIdentity(backup);
+          const mismatches = [];
+          if (identity.projectId !== String(record.project_id ?? "").trim())
+            mismatches.push(
+              `project ID ${identity.projectId || "(missing)"} instead of ${record.project_id}`,
+            );
+          if (
+            identity.projectName.toLocaleLowerCase() !==
+            String(record.project_name ?? "").trim().toLocaleLowerCase()
+          )
+            mismatches.push(
+              `project name “${identity.projectName || "(missing)"}” instead of “${record.project_name}”`,
+            );
+          if (identity.targetTag !== String(record.target_language_tag ?? "").trim())
+            mismatches.push(
+              `target language ${identity.targetTag || "(missing)"} instead of ${record.target_language_tag}`,
+            );
+          if (mismatches.length)
+            throw Error(
+              `This JSON does not match the selected project: ${mismatches.join("; ")}. Nothing was replaced.`,
+            );
+          if (
+            !confirm(
+              `Replace ${record.project_name} (${record.target_language_tag}) with ${file.name}?\n\nIts workspace ID and reviewer assignments will be preserved. The existing cloud workspace data will be overwritten.`,
+            )
+          )
+            return;
+          const progress = workspaceProgressSummaryForRows(
+            backup.rows,
+            identity.workflowMode === "double_check",
+          );
+          const replacementWorkspaceKey = `${identity.projectId}:${identity.baseTag || record.base_language_tag || "base"}:${identity.targetTag}:${identity.workflowMode}`;
+          const replacement = {
+            workspace_key: replacementWorkspaceKey,
+            workspace_data: {
+              ...backup,
+              cloud_sync: {
+                workspace_id: record.id,
+                workspace_key: replacementWorkspaceKey,
+                owner_user_id: record.user_id,
+                sync_version: record.sync_version,
+              },
+            },
+            base_language_tag:
+              identity.baseTag || record.base_language_tag || "base",
+            target_language_tag: identity.targetTag,
+            workflow_mode: identity.workflowMode,
+            ...progress,
+            last_device_id: cloudDeviceId,
+            client_updated_at: new Date().toISOString(),
+          };
+          let request = cloudClient
+            .from("review_workspaces")
+            .update(replacement)
+            .eq("id", record.id);
+          if (record.sync_version != null)
+            request = request.eq("sync_version", record.sync_version);
+          const updated = await request
+            .select("id,sync_version,updated_at")
+            .maybeSingle();
+          if (updated.error) throw updated.error;
+          if (!updated.data)
+            throw Error(
+              "This project changed after the dashboard loaded. Refresh the dashboard and try the re-upload again.",
+            );
+          if (cloudWorkspaceId === record.id) {
+            clearTimeout(cloudSyncTimer);
+            cloudSyncTimer = null;
+            pendingCloudSnapshot = null;
+            cloudWorkspaceVersion = updated.data.sync_version;
+            cloudWorkspaceKey = replacementWorkspaceKey;
+            cloudBlockedWorkspaceKey = replacementWorkspaceKey;
+            rememberCurrentCloudLink();
+            setCloudStatus("Project re-uploaded · reopen to continue", "conflict");
+            notify(
+              `${record.project_name} was replaced and its reviewers were preserved. Reopen it from this dashboard before making more edits.`,
+              9000,
+            );
+          } else {
+            notify(
+              `${record.project_name} was replaced. Its reviewer assignments were preserved.`,
+              6000,
+            );
+          }
+          await loadCloudProjects(true);
+        } catch (error) {
+          logClientError("Admin project re-upload failed", error);
+          errorBox.textContent = error.message || "Could not replace this project.";
+        } finally {
+          $("cloudReuploadInput").value = "";
+        }
+      }
+      async function generateCloudFinalPackage(workspaceId, button = null) {
+        if (!workspaceId || cloudRole !== "admin") return;
+        const errorBox = $("cloudAdminError");
+        errorBox.textContent = "";
+        if (button) button.disabled = true;
+        try {
+          const result = await cloudClient
+            .from("review_workspaces")
+            .select("id,project_name,ready_for_export,workspace_data")
+            .eq("id", workspaceId)
+            .single();
+          if (result.error) throw result.error;
+          if (result.data.ready_for_export !== true)
+            throw Error("This project is not ready for final package generation.");
+          const reviewPackage = buildPackageFromWorkspaceData(
+            result.data.workspace_data,
+          );
+          downloadBlob(reviewPackage.filename, reviewPackage.blob);
+          notify(
+            `Final package generated for ${result.data.project_name}. It contains the final reviewed JSON and review report.`,
+            8000,
+          );
+        } catch (error) {
+          logClientError("Cloud final package generation failed", error);
+          errorBox.textContent =
+            error.message || "Could not generate this project's final package.";
+        } finally {
+          if (button) button.disabled = false;
         }
       }
       async function openCloudProjects(adminView = false) {
@@ -7187,6 +7559,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           cloudWorkspaceKey = record.workspace_key;
           cloudWorkspaceVersion = record.sync_version;
           cloudWorkspaceOwnerId = record.user_id;
+          cloudBlockedWorkspaceKey = null;
+          rememberCurrentCloudLink();
           finishSetup(true);
           render();
           await persist();
@@ -7266,8 +7640,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       async function saveCloudAssignments() {
         if (!activeAssignmentWorkspace || cloudRole !== "admin") return;
         const selected = [
-          ...$("cloudAssignmentsList").querySelectorAll('input[type="checkbox"]:checked'),
-        ].map((input) => input.value);
+          ...new Set(
+            [
+              ...$("cloudAssignmentsList").querySelectorAll(
+                'input[type="checkbox"]:checked',
+              ),
+            ].map((input) => input.value),
+          ),
+        ];
         if (selected.length > 3) {
           $("cloudAssignmentsError").textContent = "Choose no more than three reviewers total.";
           return;
@@ -7347,8 +7727,29 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           if (button) openCloudWorkspace(button.dataset.cloudOpen);
           const assignButton = event.target.closest("[data-cloud-assign]");
           if (assignButton) openCloudAssignments(assignButton.dataset.cloudAssign);
+          const packageButton = event.target.closest("[data-cloud-package]");
+          if (packageButton)
+            generateCloudFinalPackage(
+              packageButton.dataset.cloudPackage,
+              packageButton,
+            );
+          const reuploadButton = event.target.closest("[data-cloud-reupload]");
+          if (reuploadButton) {
+            activeCloudReuploadRecord =
+              adminCloudRecords.find(
+                (record) => record.id === reuploadButton.dataset.cloudReupload,
+              ) || null;
+            if (activeCloudReuploadRecord) {
+              $("cloudReuploadInput").value = "";
+              $("cloudReuploadInput").click();
+            }
+          }
         }),
       );
+      $("cloudReuploadInput").onchange = (event) => {
+        const file = event.target.files?.[0];
+        if (file) reuploadCloudWorkspace(file);
+      };
       $("saveCloudAssignments").onclick = saveCloudAssignments;
       ["closeCloudAssignments", "cancelCloudAssignments"].forEach(
         (id) =>
@@ -7435,16 +7836,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       });
       $("backupTop").onclick = exportBackup;
       $("restoreTop").onclick = () => openRestoreBackupModal("workspace");
-      $("resetTop").onclick = async () => {
-        if (
-          !confirm(
-            "Clear the current local workspace and autosave? Download a progress backup first if you may need these decisions.",
-          )
-        )
-          return;
-        await clearActiveWorkspaceFromDevice();
-        notify("Local workspace cleared. Import files to begin a new setup.");
-      };
+      $("workspaceHomeLogo").onclick = returnToMainMenu;
       [
         "q",
         "confidence",

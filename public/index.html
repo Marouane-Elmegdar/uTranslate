@@ -193,11 +193,13 @@
       <header class="appbar">
         
         <div class="brand">
-          <span
+          <button
+            type="button"
+            id="workspaceHomeLogo"
             class="brand-logo"
-            role="img"
-            aria-label="ULearning"
-          ></span>
+            aria-label="Back to main menu"
+            title="Back to main menu"
+          ></button>
           <span class="brand-text">Review Desk</span>
         </div>
         <div class="mobile-progress" id="mobileProgress" aria-label="Decision progress">
@@ -238,9 +240,6 @@
               <button id="restoreTop">Restore backup</button>
               <button id="cloudProjectsTop" hidden>Team projects</button>
               <button id="cloudAdminTop" hidden>Admin dashboard</button>
-              <button id="resetTop" class="danger-utility">
-                Clear workspace
-              </button>
             </div>
           </details>
           <label class="live-language-label" for="liveToolLanguage"
@@ -321,24 +320,6 @@
             Unable to translate
             <span class="count" id="nUntranslatable">0</span>
           </button>
-          <details class="sidebar-help">
-            <summary id="sidebarHelpLabel">Help &amp; local storage</summary>
-            <div class="sidebar-help-content">
-              <div class="sidebox">
-                <b>Safe hand-off workflow</b>1. Open the combined review
-                workspace JSON.<br />2. Tolgee screenshot links load automatically.<br />3.
-                Decide page by page.<br />4. Export and share the single final
-                file.<br />5. Use Generate final package to create the final JSON
-                and review report.<br /><br />No AI/API calls or Tolgee credentials
-                are used in this HTML file.
-              </div>
-              <div class="sidebox">
-                <b>Online sync + manual backup</b>Signed-in projects synchronize
-                to the team workspace and can continue across devices. Manual
-                backup downloads remain available.
-              </div>
-            </div>
-          </details>
           <!--Theme picker: remove these comment markers to show it again.-->
           <label class="live-theme-label" for="liveTheme">
             <span>Theme</span>
@@ -353,12 +334,6 @@
               <option value="palette-7">Qwen Violet</option>
             </select>
           </label>
-          <button
-            id="workspaceGenerateFinalPackage"
-            class="utility sidebar-package-button"
-          >
-            Generate final package
-          </button>
         </aside>
         <main class="main">
           <div class="head">
@@ -954,6 +929,12 @@
         </div>
         <div class="modalbody">
           <div id="contextProfileGallery" class="context-profile-gallery" hidden>
+            <div
+              id="contextProfileLoading"
+              class="screenshot-loading"
+              role="status"
+              aria-label="Loading screenshot"
+            ></div>
             <button
               type="button"
               id="previousContextProfileImage"
@@ -999,6 +980,12 @@
         </div>
         <div class="modalbody">
           <div id="screenshotStage" class="screenshot-stage">
+            <div
+              id="screenshotModalLoading"
+              class="screenshot-loading"
+              role="status"
+              aria-label="Loading screenshot"
+            ></div>
             <button
               type="button"
               id="previousScreenshot"
@@ -1144,6 +1131,12 @@
           <button id="refreshCloudAdmin">Refresh</button>
           <button id="closeCloudAdminBottom">Close</button>
         </div>
+        <input
+          id="cloudReuploadInput"
+          type="file"
+          class="hidden"
+          accept=".json,application/json"
+        />
       </div>
     </div>
     <div
@@ -1159,7 +1152,7 @@
           <button id="closeCloudAssignments" aria-label="Close reviewer assignments">✕</button>
         </div>
         <div class="modalbody">
-          <p>Select up to three reviewers total. The project creator remains assigned.</p>
+          <p>Select up to three reviewers total. An admin uploader is included only when explicitly selected.</p>
           <div id="cloudAssignmentsList" class="cloud-assignment-list"></div>
           <div id="cloudAssignmentsError" class="modal-error" role="alert"></div>
         </div>

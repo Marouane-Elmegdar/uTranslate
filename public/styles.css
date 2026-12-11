@@ -149,9 +149,17 @@
       .appbar .brand-logo {
         width: 118px;
         height: 32px;
+        padding: 0;
+        border: 0;
         border-radius: 4px;
         background-color: #fff;
         background-size: calc(100% - 12px) auto;
+        cursor: pointer;
+      }
+      .appbar .brand-logo:hover,
+      .appbar .brand-logo:focus-visible {
+        background-color: #f4f7ff;
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 58%, white);
       }
       .tag {
         font-size: 10px;
@@ -255,6 +263,9 @@
         color: var(--ink);
         text-align: left;
         font-size: 12px;
+      }
+      .project-menu-popover button[hidden] {
+        display: none !important;
       }
       .project-menu-popover button:hover {
         background: #f0f4fa;
@@ -407,61 +418,6 @@
         height: 1px;
         margin: 14px 10px;
         background: #354a6c;
-      }
-      .sidebox {
-        font-size: 12px;
-        line-height: 1.55;
-        color: #bdcbe0;
-        background: #1e3151;
-        border: 1px solid #354a6c;
-        border-radius: 11px;
-        padding: 12px;
-        margin-top: 22px;
-      }
-      .sidebox b {
-        color: white;
-        display: block;
-        margin-bottom: 5px;
-      }
-      .sidebar-help {
-        margin-top: 18px;
-        border: 1px solid #354a6c;
-        border-radius: 9px;
-        background: #1e3151;
-      }
-      .sidebar-help summary {
-        list-style: none;
-        cursor: pointer;
-        padding: 10px 11px;
-        color: #dce6f6;
-        font-size: 12px;
-        font-weight: 700;
-      }
-      .sidebar-help summary::-webkit-details-marker {
-        display: none;
-      }
-      .sidebar-help summary::after {
-        content: "+";
-        float: right;
-        color: #93a4c0;
-      }
-      .sidebar-help[open] summary::after {
-        content: "\2212";
-      }
-      .sidebar-help-content {
-        border-top: 1px solid #354a6c;
-        padding: 4px 11px 11px;
-      }
-      .sidebar-help .sidebox {
-        margin: 0;
-        padding: 10px 0 0;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-      }
-      .sidebar-help .sidebox + .sidebox {
-        margin-top: 10px;
-        border-top: 1px solid #354a6c;
       }
       .mobile-nav-toggle {
         display: none;
@@ -1162,10 +1118,35 @@
         text-align: center;
       }
       .screenshot-stage {
+        position: relative;
         display: grid;
         grid-template-columns: 44px minmax(0, 1fr) 44px;
         align-items: center;
         gap: 10px;
+      }
+      .screenshot-loading {
+        position: absolute;
+        z-index: 4;
+        top: 50%;
+        left: 50%;
+        width: 38px;
+        height: 38px;
+        border: 4px solid rgba(74, 91, 122, 0.22);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        animation: screenshot-spin 0.75s linear infinite;
+        pointer-events: none;
+      }
+      .screenshot-loading[hidden] {
+        display: none;
+      }
+      .screenshot-modal-image.is-loading,
+      .context-profile-image.is-loading {
+        visibility: hidden;
+      }
+      @keyframes screenshot-spin {
+        to { transform: translate(-50%, -50%) rotate(360deg); }
       }
       .screenshot-nav {
         width: 44px;
@@ -1571,10 +1552,7 @@
         background: var(--workspace-bg, var(--bg));
       }
       /* Controls moved from the dark app bar into the light double-check sidebar need dark text. */
-      .double-check-mode aside .live-theme-label,
-      .double-check-mode aside .sidebar-help summary,
-      .double-check-mode aside .sidebar-help summary::after,
-      .double-check-mode aside .sidebox b {
+      .double-check-mode aside .live-theme-label {
         color: inherit;
       }
       .app-shell.hidden {
@@ -3035,14 +3013,6 @@
         html.native-app #setupFolderStep {
           display: none !important;
         }
-        html.native-app .sidebar-help .sidebox:last-child {
-          font-size: 0;
-        }
-        html.native-app .sidebar-help .sidebox:last-child::after {
-          content: "Progress saves instantly in the app and is also backed up automatically in Documents/uTranslate/autosave/.";
-          font-size: 12px;
-        }
-
         .main {
           padding: 13px 10px 34px;
         }
@@ -3284,17 +3254,19 @@
         font-weight: 800;
       }
       .cloud-progress-track {
-        height: 6px;
+        height: 9px;
         overflow: hidden;
         margin-top: 6px;
         border-radius: 999px;
-        background: color-mix(in srgb, var(--line) 75%, transparent);
+        background: color-mix(in srgb, var(--line) 86%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 88%, transparent);
       }
       .cloud-progress-track span {
         display: block;
         height: 100%;
         border-radius: inherit;
-        background: var(--accent);
+        min-width: 0;
+        transition: width 0.3s ease, background-color 0.3s ease;
       }
       @media (max-width: 700px) {
         .top-cloud-status { max-width: none; width: 100%; box-sizing: border-box; }
