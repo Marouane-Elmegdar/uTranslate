@@ -3212,6 +3212,40 @@
         background: color-mix(in srgb, var(--surface) 94%, var(--workspace-bg));
       }
       .cloud-project-card h3 { margin: 0 0 4px; font-size: 15px; }
+      .cloud-project-title-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .cloud-pushed-toggle {
+        display: inline-grid;
+        place-items: center;
+        width: 25px;
+        height: 25px;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface) 90%, var(--workspace-bg));
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 900;
+        line-height: 1;
+      }
+      .cloud-pushed-toggle.is-pushed {
+        border-color: #278b59;
+        background: #278b59;
+        color: #fff;
+        box-shadow: 0 0 0 3px color-mix(in srgb, #278b59 16%, transparent);
+      }
+      .cloud-pushed-toggle:hover,
+      .cloud-pushed-toggle:focus-visible {
+        border-color: #278b59;
+        color: #19784b;
+      }
+      .cloud-pushed-toggle.is-pushed:hover,
+      .cloud-pushed-toggle.is-pushed:focus-visible {
+        color: #fff;
+      }
       .cloud-project-meta,
       .cloud-project-progress { color: var(--muted); font-size: 12px; }
       .cloud-project-progress { margin-top: 7px; }

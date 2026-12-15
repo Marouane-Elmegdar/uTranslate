@@ -437,6 +437,7 @@
         cloudSyncedRevision = 0,
         teamCloudRecords = [],
         adminCloudRecords = [],
+        teamReviewerFilterInitialized = false,
         activeAssignmentWorkspace = null,
         activeCloudReuploadRecord = null,
         cloudSyncQueue = Promise.resolve();
@@ -536,7 +537,7 @@
         const hasImportedProposal =
           row._proposalImported === true ||
           (typeof row.proposal === "string" && row.proposal.trim() !== "");
-        return {
+        const normalized = {
           ...row,
           // Combined proposal workspaces do not need to serialize this internal
           // marker. Infer it from their proposal value when they are opened.
@@ -557,6 +558,27 @@
           doubleChecked: row.doubleChecked === true,
           doubleCheckEdited: row.doubleCheckEdited === true,
         };
+        normalized.unable_to_translate = row.unable_to_translate === true;
+        normalized.clarification_needed =
+          !normalized.unable_to_translate && row.clarification_needed === true;
+        if (
+          normalized.unable_to_translate ||
+          normalized.clarification_needed
+        ) {
+          normalized.decision =
+            hasImportedProposal && normalized.proposal !== normalized.english
+              ? "pending"
+              : "unchanged";
+          normalized.decisionAt = null;
+          normalized.finalEnglish = undefined;
+          normalized.pluralModeRequest = null;
+          normalized.editedFrom = null;
+          normalized.editedText = null;
+          normalized.doubleChecked = false;
+          normalized.doubleCheckEdited = false;
+          normalized.doubleCheckEditedAt = null;
+        }
+        return normalized;
       }
       function storedReplacementGlossary() {
         try {
@@ -1670,12 +1692,10 @@
           (row) => row?.unable_to_translate === true,
         ).length;
         if (isDoubleCheck) {
-          const pending = normalizedRows.filter(
-            (row) => !row.doubleChecked && !row.unable_to_translate,
-          ).length;
           const completed = normalizedRows.filter(
-            (row) => row.doubleChecked && !row.unable_to_translate,
+            (row) => row.doubleChecked && !hasAttentionState(row),
           ).length;
+          const pending = Math.max(0, total - completed - unable);
           return {
             total_entries: total,
             completed_entries: completed,
@@ -1684,16 +1704,14 @@
             unchecked_unchanged_entries: 0,
           };
         }
-        const pending = normalizedRows.filter(
-          (row) =>
-            statusOf(row) === "pending" &&
-            differs(row) &&
-            !row.unable_to_translate,
-        ).length;
         const unchecked = normalizedRows.filter(isUncheckedUnchangedProposal).length;
+        const completed = normalizedRows.filter(
+          (row) => !hasAttentionState(row) && hasReviewDecision(row),
+        ).length;
+        const pending = Math.max(0, total - completed - unchecked - unable);
         return {
           total_entries: total,
-          completed_entries: Math.max(0, total - pending - unchecked - unable),
+          completed_entries: completed,
           pending_entries: pending,
           unable_to_translate_entries: unable,
           unchecked_unchanged_entries: unchecked,
@@ -1741,7 +1759,10 @@
         else if (!tolgee) setCloudStatus("Signed in", "ok");
       }
       async function loadCloudIdentity(user) {
+        const previousUserId = cloudUser?.id || null;
         cloudUser = user || null;
+        if (previousUserId !== (cloudUser?.id || null))
+          teamReviewerFilterInitialized = false;
         cloudProfile = null;
         cloudRole = "reviewer";
         if (!cloudUser || !cloudClient) {
@@ -2406,9 +2427,17 @@
       function differs(r) {
         return hasProposal(r) && r.proposal !== r.english;
       }
+      function hasAttentionState(r) {
+        return (
+          r?.unable_to_translate === true ||
+          r?.clarification_needed === true
+        );
+      }
       function proposalDecided(r) {
         return (
-          differs(r) && ["accepted", "rejected", "edited"].includes(statusOf(r))
+          !hasAttentionState(r) &&
+          differs(r) &&
+          ["accepted", "rejected", "edited"].includes(statusOf(r))
         );
       }
       function scoreBand(r) {
@@ -2732,8 +2761,9 @@
           r.proposal = p.proposal;
           r.reason = String(p.reason ?? "");
           r.issue_category = String(p.issue_category ?? "");
-          r.clarification_needed = p.clarification_needed;
           r.unable_to_translate = !!p.unable_to_translate;
+          r.clarification_needed =
+            !r.unable_to_translate && p.clarification_needed === true;
           r.confidence = p.confidence;
           r._proposalImported = true;
           r.decision = r.proposal === r.english ? "unchanged" : "pending";
@@ -2974,6 +3004,7 @@
       }
       function isCheckedUnchangedProposal(r) {
         return (
+          !hasAttentionState(r) &&
           isUnchangedProposal(r) &&
           ["accepted", "edited"].includes(statusOf(r))
         );
@@ -2981,7 +3012,7 @@
       function isUncheckedUnchangedProposal(r) {
         return (
           isUnchangedProposal(r) &&
-          !r.unable_to_translate &&
+          !hasAttentionState(r) &&
           !isCheckedUnchangedProposal(r)
         );
       }
@@ -2993,8 +3024,9 @@
         const scopes = selectedSearchScopes();
         return rows.filter((r) => {
           if (currentView === "untranslatable" && !r.unable_to_translate) return false;
-          if (currentView === "doubleToCheck" && (r.doubleChecked || r.unable_to_translate)) return false;
-          if (currentView === "doubleChecked" && (!r.doubleChecked || r.unable_to_translate)) return false;
+          if (currentView === "doubleToCheck" && (r.doubleChecked || hasAttentionState(r))) return false;
+          if (currentView === "doubleChecked" && (!r.doubleChecked || hasAttentionState(r))) return false;
+          if ((currentView === "all" || currentView === "doubleAll") && hasAttentionState(r)) return false;
           const searchable = {
             source: r.chinese,
             original: r.english,
@@ -3100,11 +3132,11 @@
         }
       }
       function renderDoubleCheck() {
-        const all = rows.length;
-        const toCheck = rows.filter((r) => !r.doubleChecked && !r.unable_to_translate).length;
-        const checked = rows.filter((r) => r.doubleChecked && !r.unable_to_translate).length;
+        const all = rows.filter((r) => !hasAttentionState(r)).length;
+        const toCheck = rows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
+        const checked = rows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
         const unable = rows.filter((r) => r.unable_to_translate).length;
-        const reviewable = Math.max(0, all - unable);
+        const reviewable = rows.length;
         const mobilePercent = reviewable
           ? Math.round((checked / reviewable) * 100)
           : 0;
@@ -3147,7 +3179,10 @@
         if (deckMode && chunk.length) decorateMobileDeckCard();
       }
       function hasReviewDecision(r) {
-        return ["accepted", "rejected", "edited"].includes(statusOf(r));
+        return (
+          !hasAttentionState(r) &&
+          ["accepted", "rejected", "edited"].includes(statusOf(r))
+        );
       }
       function updateMobileProgress(percent, text) {
         const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
@@ -3165,9 +3200,11 @@
         let arr = rows.filter((r) => {
           let s = statusOf(r);
           const decided = ["accepted", "rejected", "edited"].includes(s);
+          const attention = hasAttentionState(r);
+          if (currentView === "all" && attention) return false;
           if (
             currentView === "needs" &&
-            (r.unable_to_translate ||
+            (attention ||
               decided ||
               !(
                 (differs(r) && s === "pending") ||
@@ -3180,19 +3217,19 @@
             return false;
           if (
             currentView === "pending" &&
-            (!differs(r) || s !== "pending" || r.unable_to_translate)
+            (!differs(r) || s !== "pending" || attention)
           )
             return false;
           if (
             currentView === "accepted" &&
             (!["accepted", "edited"].includes(s) ||
               isUnchangedProposal(r) ||
-              r.unable_to_translate)
+              attention)
           )
             return false;
           if (
             currentView === "rejected" &&
-            (s !== "rejected" || r.unable_to_translate)
+            (s !== "rejected" || attention)
           )
             return false;
           if (
@@ -3202,11 +3239,14 @@
             return false;
           if (
             currentView === "checkedUnchanged" &&
-            (!isCheckedUnchangedProposal(r) || r.unable_to_translate)
+            (!isCheckedUnchangedProposal(r) || attention)
           )
             return false;
           if (currentView === "reviewed" && !hasReviewDecision(r)) return false;
-          if (currentView === "clarification" && !r.clarification_needed)
+          if (
+            currentView === "clarification" &&
+            (!r.clarification_needed || r.unable_to_translate)
+          )
             return false;
           if (currentView === "untranslatable" && !r.unable_to_translate)
             return false;
@@ -3265,20 +3305,23 @@
             (r) =>
               statusOf(r) === "pending" &&
               differs(r) &&
-              !r.unable_to_translate,
+              !hasAttentionState(r),
           ).length,
           approved = rows.filter((r) =>
+            !hasAttentionState(r) &&
             ["accepted", "edited"].includes(statusOf(r)),
           ).length,
           acceptedQueue = rows.filter(
             (r) =>
               ["accepted", "edited"].includes(statusOf(r)) &&
               !isUnchangedProposal(r) &&
-              !r.unable_to_translate,
+              !hasAttentionState(r),
           ).length,
-          rejected = rows.filter((r) => statusOf(r) === "rejected").length,
+          rejected = rows.filter(
+            (r) => !hasAttentionState(r) && statusOf(r) === "rejected",
+          ).length,
           rejectedQueue = rows.filter(
-            (r) => statusOf(r) === "rejected" && !r.unable_to_translate,
+            (r) => statusOf(r) === "rejected" && !hasAttentionState(r),
           ).length,
           reviewed = rows.filter(hasReviewDecision).length;
         $("total").textContent = rows.length;
@@ -3290,13 +3333,13 @@
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已审核" : "reviewed";
         if (currentView === "pending") {
-          pool = rows.filter((r) => differs(r) && !r.unable_to_translate);
+          pool = rows.filter((r) => differs(r) && !hasAttentionState(r));
           done = pool.filter(proposalDecided).length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已决定" : "decided";
         } else if (currentView === "unchanged") {
           pool = rows.filter(
-            (r) => isUnchangedProposal(r) && !r.unable_to_translate,
+            (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter((r) =>
             ["accepted", "edited"].includes(statusOf(r)),
@@ -3307,7 +3350,7 @@
               : "accepted or edited";
         } else if (currentView === "checkedUnchanged") {
           pool = rows.filter(
-            (r) => isUnchangedProposal(r) && !r.unable_to_translate,
+            (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter(isCheckedUnchangedProposal).length;
           progressVerb =
@@ -3319,7 +3362,7 @@
             (r) =>
               differs(r) &&
               !isUnchangedProposal(r) &&
-              !r.unable_to_translate,
+              !hasAttentionState(r),
           );
           done = pool.filter((r) =>
             ["accepted", "edited"].includes(statusOf(r)),
@@ -3329,14 +3372,14 @@
               ? "已接受或编辑"
               : "accepted or edited";
         } else if (currentView === "rejected") {
-          pool = rows.filter((r) => differs(r) && !r.unable_to_translate);
+          pool = rows.filter((r) => differs(r) && !hasAttentionState(r));
           done = pool.filter((r) => statusOf(r) === "rejected").length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已拒绝" : "rejected";
         } else if (currentView === "needs") {
           pool = rows.filter(
             (r) =>
-              !r.unable_to_translate &&
+              !hasAttentionState(r) &&
               (differs(r) ||
                 r.clarification_needed ||
                 r.placeholderMismatch ||
@@ -3345,11 +3388,13 @@
           );
           done = pool.filter(hasReviewDecision).length;
         } else if (currentView === "clarification") {
-          pool = rows.filter((r) => r.clarification_needed);
-          done = pool.filter(hasReviewDecision).length;
+          pool = rows.filter(
+            (r) => r.clarification_needed && !r.unable_to_translate,
+          );
+          done = 0;
         } else if (currentView === "untranslatable") {
           pool = rows.filter((r) => r.unable_to_translate);
-          done = pool.filter(hasReviewDecision).length;
+          done = 0;
         } else {
           pool = rows;
           done = reviewed;
@@ -3378,18 +3423,20 @@
           isUncheckedUnchangedProposal,
         ).length;
         const checkedUnchangedCount = rows.filter(
-          (r) => isCheckedUnchangedProposal(r) && !r.unable_to_translate,
+          (r) => isCheckedUnchangedProposal(r) && !hasAttentionState(r),
         ).length;
         $("nUnchanged").textContent = uncheckedUnchangedCount;
         $("nCheckedUnchanged").textContent = checkedUnchangedCount;
         if ($("nReviewed")) $("nReviewed").textContent = reviewed;
         $("nClarification").textContent = rows.filter(
-          (r) => r.clarification_needed,
+          (r) => r.clarification_needed && !r.unable_to_translate,
         ).length;
         $("nUntranslatable").textContent = rows.filter(
           (r) => r.unable_to_translate,
         ).length;
-        $("nAll").textContent = rows.length;
+        $("nAll").textContent = rows.filter(
+          (r) => !hasAttentionState(r),
+        ).length;
         const arr = visibleRows(),
           size = Number($("pageSize").value) || 20,
           pages = Math.max(1, Math.ceil(arr.length / size));
@@ -3678,14 +3725,26 @@
         const conf = Number.isFinite(r.confidence)
           ? `<span class="chip conf">${zhUI ? "置信度估计" : "Confidence estimate"}: ${r.confidence}/100</span>`
           : `<span class="chip conf">${zhUI ? "无置信度估计" : "No confidence estimate"}</span>`;
-        const statusLabel =
-          {
+        const statusLabel = r.unable_to_translate
+          ? zhUI
+            ? "无法翻译"
+            : "Unable to translate"
+          : r.clarification_needed
+            ? zhUI
+              ? "需要人工澄清"
+              : "Needs human clarification"
+            : ({
             pending: zhUI ? "待决定" : "Pending decision",
             accepted: zhUI ? "已接受" : "Accepted",
             rejected: zhUI ? "已拒绝" : "Rejected",
             edited: zhUI ? "人工编辑" : "Human-edited",
             unchanged: zhUI ? "无更改提案" : "No change proposed",
-          }[s] || s;
+          }[s] || s);
+        const statusClass = r.unable_to_translate
+          ? "bad"
+          : r.clarification_needed
+            ? "pending"
+            : s;
         let warning =
           (r.placeholderMismatch
             ? `<div class="placeholder-warning">⚠ ${esc(r.icuProposalError || (zhUI ? "占位符/标签检查：提案与现有目标译文中的占位符或标签不同，请在接受前核对。" : "Placeholder/tag check: the proposal contains a different set of placeholders or tags than the existing target translation. Verify before accepting."))}</div>`
@@ -3797,7 +3856,7 @@
            : `<div class="panelwrap"${targetDirAttr}><div class="label">${esc(zhUI ? "CHATGPT 翻译提案" : "CHATGPT " + tr("proposal"))}</div><div class="panel proposal edit-source"${proposalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "点击后从 ChatGPT 提案开始编辑" : "Click to edit starting from the ChatGPT proposal")}" data-act="editProposal" data-key="${esc(rowIdentity(r))}">${esc(proposalView.text)}${icuPreviewNoteHTML(proposalView, rowIdentity(r))}</div><div class="edit-hint">${esc(tr("clickProposal"))}</div>${warning}</div>`;
         const finalPanel = `<div class="panelwrap"${targetDirAttr}><div class="label">${esc((zhUI ? "最终" : "FINAL") + " " + targetName.toUpperCase() + " · " + tr("exportResult"))}</div><div class="panel edit-source"${finalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "编辑当前最终译文" : "Edit the current final translation")}" data-act="editFinal" data-key="${esc(rowIdentity(r))}">${esc(finalView.text || "") || `<span class="missing">${esc(tr("emptyTarget"))}</span>`}${icuPreviewNoteHTML(finalView, rowIdentity(r))}</div><div class="finalnote" style="margin-top:6px">${esc(decisionText)}</div></div>`;
         const reasonLabel = r.issue_category || (zhUI ? "审核备注" : "Suggestion reason");
-        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(s)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span>${r.clarification_needed ? `<span class="chip pending" title="A human needs to clarify the meaning or context.">${esc(tr("clarificationNeeded"))}</span>` : ""}${r.unable_to_translate ? '<span class="chip bad">Unable to translate</span>' : ""}</div></div>
+        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(statusClass)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span></div></div>
  <div class="cols ${unchangedProposal ? "cols-unchanged" : ""}">${existingPanel}${proposalPanel}${finalPanel}</div>
  ${r.reason ? `<div class="reason reason-desktop"><b>${esc(reasonLabel)}:</b> ${esc(r.reason)}</div><details class="reason reason-mobile"><summary>${esc(reasonLabel)}</summary><div>${esc(r.reason)}</div></details>` : ""}${screenshotHTML(r)}<button type="button" class="context-mobile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}">${esc(zhUI ? "查看截图和上下文" : "View screenshots & context")}</button><details class="context context-desktop"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
 
@@ -4269,8 +4328,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : `${preview.occurrences} occurrence${preview.occurrences === 1 ? "" : "s"} replaced across ${preview.affectedRows.length} entr${preview.affectedRows.length === 1 ? "y" : "ies"}; glossary rule saved.`,
         );
       }
-      function clearUnableFlag(r) {
+      function clearAttentionState(r) {
         r.unable_to_translate = false;
+        r.clarification_needed = false;
         r.attentionAt = null;
       }
       function decisionSnapshot(r) {
@@ -4282,6 +4342,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           translation_state: r.translation_state,
           translation_state_raw: r.translation_state_raw,
           unable_to_translate: r.unable_to_translate,
+          clarification_needed: r.clarification_needed,
           attentionAt: r.attentionAt,
           proposal: r.proposal,
           editedFrom: r.editedFrom,
@@ -4464,6 +4525,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               r.doubleCheckEdited = true;
               r.doubleCheckEditedAt = new Date().toISOString();
             }
+            clearAttentionState(r);
           }
           r.doubleChecked = !r.doubleChecked;
           notify(
@@ -4500,7 +4562,21 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           return;
         }
         if (action === "toggleUntranslatable") {
-          r.unable_to_translate = !r.unable_to_translate;
+          const enabling = !r.unable_to_translate;
+          r.unable_to_translate = enabling;
+          if (enabling) {
+            r.clarification_needed = false;
+            r.decision = differs(r) ? "pending" : "unchanged";
+            r.decisionAt = null;
+            r.finalEnglish = undefined;
+            r.pluralModeRequest = null;
+            r.editedFrom = null;
+            r.editedText = null;
+            r.doubleChecked = false;
+            r.doubleCheckEdited = false;
+            r.doubleCheckEditedAt = null;
+            restoreOriginalTranslationState(r);
+          }
           r.attentionAt = r.unable_to_translate
             ? new Date().toISOString()
             : null;
@@ -4519,7 +4595,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           );
           if (sentenceChoice.choice === "cancel") return;
           const before = decisionSnapshot(r);
-          clearUnableFlag(r);
+          clearAttentionState(r);
           r.decision =
             sentenceChoice.choice === "apply" ? "edited" : "accepted";
           r.decisionAt = new Date().toISOString();
@@ -4556,7 +4632,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             r.proposal = sentenceChoice.value;
             checkPlaceholders(r);
           }
-          clearUnableFlag(r);
+          clearAttentionState(r);
           r.decision = "accepted";
           r.decisionAt = new Date().toISOString();
           r.finalEnglish = r.proposal;
@@ -4577,7 +4653,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           const sentenceChoice = await requestSentenceCaseChoice(r.english);
           if (sentenceChoice.choice === "cancel") return;
           const before = decisionSnapshot(r);
-          clearUnableFlag(r);
+          clearAttentionState(r);
           r.decision = "rejected";
           r.decisionAt = new Date().toISOString();
           r.finalEnglish =
@@ -5262,7 +5338,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           r.doubleChecked = true;
           r.doubleCheckEdited = true;
           r.doubleCheckEditedAt = new Date().toISOString();
-          clearUnableFlag(r);
+          clearAttentionState(r);
           markReviewed(r);
         } else {
           if (activeEditSource === "editProposal" && isUnchangedProposal(r))
@@ -5270,7 +5346,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           r.editedFrom = activeEditSource;
           r.editedText = editedValue;
           r.finalEnglish = editedValue;
-          clearUnableFlag(r);
+          clearAttentionState(r);
           r.decision = "edited";
           r.decisionAt = new Date().toISOString();
           markReviewed(r);
@@ -6006,40 +6082,60 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           blob: buildStoredZip(files),
         };
       }
-      function finalTransferReadiness(sourceRows = rows) {
+      function finalTransferReadiness(
+        sourceRows = rows,
+        isDoubleCheck = doubleCheckMode,
+      ) {
         const reviewRows = Array.isArray(sourceRows) ? sourceRows : [];
+        const needsClarification = reviewRows.filter(
+          (row) =>
+            row?.clarification_needed === true &&
+            row?.unable_to_translate !== true,
+        );
+        const unableToTranslate = reviewRows.filter(
+          (row) => row?.unable_to_translate === true,
+        );
+        if (isDoubleCheck) {
+          return {
+            pending: reviewRows.filter(
+              (row) => !hasAttentionState(row) && row?.doubleChecked !== true,
+            ),
+            pendingChanged: [],
+            unableToTranslate,
+            needsClarification,
+            uncheckedUnchanged: [],
+          };
+        }
+        const uncheckedUnchanged = reviewRows.filter(
+          isUncheckedUnchangedProposal,
+        );
         return {
-          pendingChanged: reviewRows.filter(
-            (row) => statusOf(row) === "pending" && differs(row),
-          ),
-          unableToTranslate: reviewRows.filter(
-            (row) => row?.unable_to_translate === true,
-          ),
-          uncheckedUnchanged: reviewRows.filter(
+          pending: reviewRows.filter(
             (row) =>
-              statusOf(row) === "unchanged" &&
-              hasProposal(row) &&
-              row.proposal === row.english &&
-              row?.unable_to_translate !== true,
+              !hasAttentionState(row) &&
+              !isUncheckedUnchangedProposal(row) &&
+              !hasReviewDecision(row),
           ),
+          pendingChanged: reviewRows.filter(
+            (row) =>
+              !hasAttentionState(row) &&
+              statusOf(row) === "pending" &&
+              differs(row),
+          ),
+          unableToTranslate,
+          needsClarification,
+          uncheckedUnchanged,
         };
       }
       function finalTransferBlockingMessage(readiness) {
-        const pending = readiness.pendingChanged.length;
+        const pending = readiness.pending.length;
+        const unchecked = readiness.uncheckedUnchanged.length;
+        const clarification = readiness.needsClarification.length;
         const unable = readiness.unableToTranslate.length;
-        if (!pending && !unable) return "";
+        if (!pending && !unchecked && !clarification && !unable) return "";
         if (languageConfig.toolLanguage === "zh")
-          return `无法导出最终文件。\n\n仍有 ${pending} 条已更改提案待审核，${unable} 条标记为无法翻译。\n请先处理这些条目。`;
-        return `Cannot export the final file.\n\nThere are still ${pending} pending changed proposal${pending === 1 ? "" : "s"} and ${unable} unable-to-translate entr${unable === 1 ? "y" : "ies"}.\nResolve these entries first.`;
-      }
-      function confirmUncheckedUnchanged(readiness) {
-        const count = readiness.uncheckedUnchanged.length;
-        if (!count) return true;
-        return confirm(
-          languageConfig.toolLanguage === "zh"
-            ? `仍有 ${count} 条未检查的未更改提案。\n\n这些条目将在最终 JSON 中保留原始译文。仍要导出吗？`
-            : `There ${count === 1 ? "is" : "are"} ${count} unchecked unchanged proposal${count === 1 ? "" : "s"}.\n\nThese entries will keep their original translations in the final JSON. Export anyway?`,
-        );
+          return `无法导出最终文件。\n\n必须全部为 0：\n待处理：${pending}\n未检查的未更改提案：${unchecked}\n需要人工澄清：${clarification}\n无法翻译：${unable}\n\n请先处理每一个条目。`;
+        return `Cannot export the final file.\n\nAll four counts must be 0:\nPending: ${pending}\nUnchecked unchanged proposals: ${unchecked}\nNeeds human clarification: ${clarification}\nUnable to translate: ${unable}\n\nResolve every entry first.`;
       }
       function buildFinalTransferSnapshot(readiness) {
         const payload = workspaceSnapshot({ backup: true });
@@ -6055,11 +6151,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           "Final-ready review handoff. Use Generate final package to create the final reviewed JSON and review report.";
         payload.final_transfer_summary = {
           total_entries: rows.length,
+          pending: readiness.pending.length,
           pending_changed_proposals: readiness.pendingChanged.length,
+          needs_human_clarification: readiness.needsClarification.length,
           unable_to_translate: readiness.unableToTranslate.length,
           unchecked_unchanged_proposals:
             readiness.uncheckedUnchanged.length,
-          unchecked_unchanged_keep_original_translation: true,
+          unchecked_unchanged_keep_original_translation: false,
         };
         return payload;
       }
@@ -6073,7 +6171,6 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             alert(blockingMessage);
             return;
           }
-          if (!confirmUncheckedUnchanged(readiness)) return;
           // Validate identity, ICU, plural metadata, and source ordering before
           // creating a handoff file that will later produce push artifacts.
           buildFinalDocumentAndReport();
@@ -6116,14 +6213,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           throw Error(
             "The final file is missing the original Tolgee JSON structure.",
           );
-        const readiness = finalTransferReadiness(data.rows);
+        const readiness = finalTransferReadiness(
+          data.rows,
+          data.workflowMode === "double_check",
+        );
         if (
-          readiness.pendingChanged.length ||
+          readiness.pending.length ||
+          readiness.uncheckedUnchanged.length ||
+          readiness.needsClarification.length ||
           readiness.unableToTranslate.length
         )
-          throw Error(
-            `The final file is incomplete: ${readiness.pendingChanged.length} pending changed proposal(s) and ${readiness.unableToTranslate.length} unable-to-translate entry/entries.`,
-          );
+          throw Error(finalTransferBlockingMessage(readiness));
         return readiness;
       }
       function buildPackageFromWorkspaceData(data, requireFinalTransfer = false) {
@@ -6137,14 +6237,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             !Array.isArray(data.rows)
           )
             throw Error("This cloud project does not contain a complete review workspace.");
-          const readiness = finalTransferReadiness(data.rows);
+          const readiness = finalTransferReadiness(
+            data.rows,
+            data.workflowMode === "double_check",
+          );
           if (
-            readiness.pendingChanged.length ||
+            readiness.pending.length ||
+            readiness.uncheckedUnchanged.length ||
+            readiness.needsClarification.length ||
             readiness.unableToTranslate.length
           )
-            throw Error(
-              `This project is not ready: ${readiness.pendingChanged.length} pending changed proposal(s) and ${readiness.unableToTranslate.length} unable-to-translate entry/entries remain.`,
-            );
+            throw Error(finalTransferBlockingMessage(readiness));
         }
         const previousState = {
           tolgee,
@@ -6652,21 +6755,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
       });
       function validateDoubleCheckBackup(data) {
-        const backupRows = Array.isArray(data?.rows) ? data.rows : [];
-        const pending = backupRows.filter((row) => {
-          const proposal = typeof row?.proposal === "string" ? row.proposal : "";
-          const original = typeof row?.english === "string" ? row.english : "";
-          const changedProposal = proposal.trim() !== "" && proposal !== original;
-          const decision = row?.decision || (changedProposal ? "pending" : "unchanged");
-          return changedProposal && !["accepted", "rejected", "edited"].includes(decision);
-        });
-        const uncheckedUnchanged = backupRows.filter((row) => {
-          const proposal = typeof row?.proposal === "string" ? row.proposal : "";
-          const original = typeof row?.english === "string" ? row.english : "";
-          const decision = row?.decision || "unchanged";
-          return proposal.trim() !== "" && proposal === original && !row?.unable_to_translate && !["accepted", "edited"].includes(decision);
-        });
-        return { pending, uncheckedUnchanged };
+        return finalTransferReadiness(data?.rows || [], false);
       }
       $("restoreBackupFile").addEventListener("change", () => {
         $("continueRestoreBackup").disabled =
@@ -6717,11 +6806,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           validateProposalWorkspace(backup);
           if (restoreModalContext === "doubleCheck") {
             const issues = validateDoubleCheckBackup(backup);
-            if (issues.pending.length || issues.uncheckedUnchanged.length) {
+            if (
+              issues.pending.length ||
+              issues.uncheckedUnchanged.length ||
+              issues.needsClarification.length ||
+              issues.unableToTranslate.length
+            ) {
               const details = [
-                issues.pending.length ? `${issues.pending.length} pending review entr${issues.pending.length === 1 ? "y" : "ies"}` : "",
+                issues.pending.length ? `${issues.pending.length} pending entr${issues.pending.length === 1 ? "y" : "ies"}` : "",
                 issues.uncheckedUnchanged.length ? `${issues.uncheckedUnchanged.length} unchecked unchanged proposal${issues.uncheckedUnchanged.length === 1 ? "" : "s"}` : "",
-              ].filter(Boolean).join(" and ");
+                issues.needsClarification.length ? `${issues.needsClarification.length} entr${issues.needsClarification.length === 1 ? "y" : "ies"} needing human clarification` : "",
+                issues.unableToTranslate.length ? `${issues.unableToTranslate.length} unable-to-translate entr${issues.unableToTranslate.length === 1 ? "y" : "ies"}` : "",
+              ].filter(Boolean).join(", ");
               throw Error(`Double-check requires a completed review backup. This backup still contains ${details}. Finish the normal review workflow first, then download a new backup.`);
             }
           }
@@ -7185,6 +7281,65 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const date = new Date(value || "");
         return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
       }
+      function cloudReviewerNames(record) {
+        return String(record?.assigned_reviewers || "")
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name && name !== "No reviewers assigned");
+      }
+      function populateCloudFilter(
+        targetId,
+        reviewerId,
+        records,
+        { defaultReviewer = "", preserveEmptyReviewer = true } = {},
+      ) {
+        const targetSelect = $(targetId);
+        const reviewerSelect = $(reviewerId);
+        const previousTarget = targetSelect.value;
+        const previousReviewer = reviewerSelect.value;
+        const targets = [
+          ...new Set(
+            records.map((record) => record.target_language_tag).filter(Boolean),
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+        const reviewers = [
+          ...new Set(records.flatMap(cloudReviewerNames)),
+        ].sort((a, b) => a.localeCompare(b));
+        if (defaultReviewer && !reviewers.includes(defaultReviewer))
+          reviewers.unshift(defaultReviewer);
+        targetSelect.innerHTML =
+          '<option value="">All target languages</option>' +
+          targets
+            .map(
+              (target) =>
+                `<option value="${esc(target)}">${esc(target)}</option>`,
+            )
+            .join("");
+        reviewerSelect.innerHTML =
+          '<option value="">All reviewers</option>' +
+          reviewers
+            .map(
+              (reviewer) =>
+                `<option value="${esc(reviewer)}">${esc(reviewer)}</option>`,
+            )
+            .join("");
+        if (targets.includes(previousTarget)) targetSelect.value = previousTarget;
+        if (reviewers.includes(previousReviewer))
+          reviewerSelect.value = previousReviewer;
+        else if (!preserveEmptyReviewer && reviewers.includes(defaultReviewer))
+          reviewerSelect.value = defaultReviewer;
+      }
+      function filteredCloudRecords(records, targetId, reviewerId) {
+        const selectedTarget = $(targetId).value;
+        const selectedReviewer = $(reviewerId).value;
+        return records.filter(
+          (record) =>
+            (!selectedTarget ||
+              record.target_language_tag === selectedTarget) &&
+            (!selectedReviewer ||
+              cloudReviewerNames(record).includes(selectedReviewer)),
+        );
+      }
       function cloudProjectCard(
         record,
         ownerLabel = "",
@@ -7213,9 +7368,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const packageButton = adminControls && ready
           ? `<button class="utility" data-cloud-package="${esc(record.id)}">Generate final package</button>`
           : "";
+        const pushedButton = adminControls
+          ? `<button type="button" class="cloud-pushed-toggle${record.pushed_to_tolgee ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${record.pushed_to_tolgee ? "true" : "false"}" title="${record.pushed_to_tolgee ? "Marked as pushed to Tolgee. Click to clear." : "Mark as pushed to Tolgee"}" aria-label="${record.pushed_to_tolgee ? "Clear pushed-to-Tolgee status" : "Mark as pushed to Tolgee"}">✓</button>`
+          : "";
         return `<article class="cloud-project-card">
           <div>
-            <h3>${esc(record.project_name || `Project ${record.project_id}`)}</h3>
+            <div class="cloud-project-title-row"><h3>${esc(record.project_name || `Project ${record.project_id}`)}</h3>${pushedButton}</div>
             ${owner}
             ${assigned}
             <div class="cloud-project-meta">Project ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? "Double check" : "Review")}</div>
@@ -7227,12 +7385,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         </article>`;
       }
       function renderTeamCloudProjects() {
-        const selectedTarget = $("cloudTargetFilter").value;
-        const records = selectedTarget
-          ? teamCloudRecords.filter(
-              (record) => record.target_language_tag === selectedTarget,
-            )
-          : teamCloudRecords;
+        const records = filteredCloudRecords(
+          teamCloudRecords,
+          "cloudTargetFilter",
+          "cloudReviewerFilter",
+        );
         const ready = records.filter((record) => record.ready_for_export).length;
         const completed = records.reduce(
           (sum, record) => sum + Number(record.completed_entries || 0),
@@ -7257,6 +7414,28 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               .join("")
           : '<div class="empty"><b>No matching synchronized projects.</b></div>';
       }
+      function renderAdminCloudProjects() {
+        const records = filteredCloudRecords(
+          adminCloudRecords,
+          "cloudAdminTargetFilter",
+          "cloudAdminReviewerFilter",
+        );
+        $("cloudAdminList").innerHTML = records.length
+          ? records
+              .map((record) =>
+                cloudProjectCard(
+                  record,
+                  record.owner_display_name || record.user_id,
+                  true,
+                  true,
+                ),
+              )
+              .join("")
+          : '<div class="empty"><b>No matching synchronized projects.</b></div>';
+        const ready = records.filter((record) => record.ready_for_export).length;
+        const reviewers = new Set(records.flatMap(cloudReviewerNames)).size;
+        $("cloudAdminSummary").innerHTML = `<span>${records.length} projects</span><span>${reviewers} reviewers</span><span>${ready} ready for export</span>`;
+      }
       async function loadCloudProjects(adminView = false) {
         const list = adminView ? $("cloudAdminList") : $("cloudProjectsList");
         const errorBox = adminView
@@ -7278,16 +7457,32 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           if (result.error) throw result.error;
           let profiles = new Map();
           let members = [];
+          let pushedStatuses = new Map();
           if (adminView) {
-            const [profileResult, memberResult] = await Promise.all([
+            const [profileResult, memberResult, pushedStatusResult] = await Promise.all([
               cloudClient.from("profiles").select("id,email,display_name"),
               cloudClient
                 .from("review_workspace_members")
                 .select("workspace_id,user_id,created_at")
                 .order("created_at", { ascending: true }),
+              cloudClient
+                .from("review_workspace_admin_status")
+                .select("workspace_id,pushed_to_tolgee"),
             ]);
             if (profileResult.error) throw profileResult.error;
             if (memberResult.error) throw memberResult.error;
+            if (pushedStatusResult.error)
+              logClientError(
+                "Tolgee push-status lookup unavailable; run the updated team dashboard SQL",
+                pushedStatusResult.error,
+              );
+            else
+              pushedStatuses = new Map(
+                (pushedStatusResult.data || []).map((item) => [
+                  item.workspace_id,
+                  item.pushed_to_tolgee === true,
+                ]),
+              );
             profiles = new Map(
               (profileResult.data || []).map((profile) => [
                 profile.id,
@@ -7314,32 +7509,32 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                   ? reviewerIds.map((id) => profiles.get(id) || id).join(", ")
                   : "",
                 reviewer_count: reviewerIds.length,
+                owner_display_name:
+                  profiles.get(record.user_id) || record.user_id,
+                pushed_to_tolgee: pushedStatuses.get(record.id) === true,
               };
             });
             adminCloudRecords = records;
-            list.innerHTML = records.length
-              ? records
-                  .map((record) =>
-                    cloudProjectCard(
-                      record,
-                      profiles.get(record.user_id) || record.user_id,
-                      true,
-                      true,
-                    ),
-                  )
-                  .join("")
-              : '<div class="empty"><b>No synchronized projects yet.</b></div>';
-            const ready = records.filter((record) => record.ready_for_export).length;
-            const reviewers = new Set(
-              records.flatMap((record) => record.assigned_reviewer_ids || []),
-            ).size;
-            $("cloudAdminSummary").innerHTML = `<span>${records.length} projects</span><span>${reviewers} reviewers</span><span>${ready} ready for export</span>`;
+            populateCloudFilter(
+              "cloudAdminTargetFilter",
+              "cloudAdminReviewerFilter",
+              records,
+            );
+            renderAdminCloudProjects();
           } else {
             teamCloudRecords = records;
-            const targets = [...new Set(records.map((record) => record.target_language_tag).filter(Boolean))].sort();
-            const previousTarget = $("cloudTargetFilter").value;
-            $("cloudTargetFilter").innerHTML = '<option value="">All target languages</option>' + targets.map((target) => `<option value="${esc(target)}">${esc(target)}</option>`).join("");
-            if (targets.includes(previousTarget)) $("cloudTargetFilter").value = previousTarget;
+            const currentReviewer =
+              cloudProfile?.display_name || cloudUser?.email || "";
+            populateCloudFilter(
+              "cloudTargetFilter",
+              "cloudReviewerFilter",
+              records,
+              {
+                defaultReviewer: currentReviewer,
+                preserveEmptyReviewer: teamReviewerFilterInitialized,
+              },
+            );
+            teamReviewerFilterInitialized = true;
             renderTeamCloudProjects();
           }
         } catch (error) {
@@ -7511,6 +7706,36 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             error.message || "Could not generate this project's final package.";
         } finally {
           if (button) button.disabled = false;
+        }
+      }
+      async function toggleCloudTolgeePushStatus(workspaceId, button = null) {
+        if (!workspaceId || cloudRole !== "admin") return;
+        const record = adminCloudRecords.find((item) => item.id === workspaceId);
+        if (!record) return;
+        const nextValue = record.pushed_to_tolgee !== true;
+        const errorBox = $("cloudAdminError");
+        errorBox.textContent = "";
+        if (button) button.disabled = true;
+        try {
+          const result = await cloudClient.rpc(
+            "set_workspace_tolgee_push_status",
+            { workspace: workspaceId, pushed: nextValue },
+          );
+          if (result.error) throw result.error;
+          record.pushed_to_tolgee = nextValue;
+          renderAdminCloudProjects();
+          notify(
+            nextValue
+              ? `${record.project_name} marked as pushed to Tolgee.`
+              : `${record.project_name} is no longer marked as pushed to Tolgee.`,
+            4500,
+          );
+        } catch (error) {
+          logClientError("Tolgee push-status update failed", error);
+          errorBox.textContent =
+            "Could not update the Tolgee push marker. Run the latest supabase/team-project-dashboard.sql, then try again.";
+        } finally {
+          if (button?.isConnected) button.disabled = false;
         }
       }
       async function openCloudProjects(adminView = false) {
@@ -7720,7 +7945,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       );
       $("refreshCloudProjects").onclick = () => loadCloudProjects(false);
       $("cloudTargetFilter").onchange = renderTeamCloudProjects;
+      $("cloudReviewerFilter").onchange = () => {
+        teamReviewerFilterInitialized = true;
+        renderTeamCloudProjects();
+      };
       $("refreshCloudAdmin").onclick = () => loadCloudProjects(true);
+      $("cloudAdminTargetFilter").onchange = renderAdminCloudProjects;
+      $("cloudAdminReviewerFilter").onchange = renderAdminCloudProjects;
       [$("cloudProjectsList"), $("cloudAdminList")].forEach((list) =>
         list.addEventListener("click", (event) => {
           const button = event.target.closest("[data-cloud-open]");
@@ -7732,6 +7963,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             generateCloudFinalPackage(
               packageButton.dataset.cloudPackage,
               packageButton,
+            );
+          const pushedButton = event.target.closest("[data-cloud-pushed]");
+          if (pushedButton)
+            toggleCloudTolgeePushStatus(
+              pushedButton.dataset.cloudPushed,
+              pushedButton,
             );
           const reuploadButton = event.target.closest("[data-cloud-reupload]");
           if (reuploadButton) {

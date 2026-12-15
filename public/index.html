@@ -1099,6 +1099,11 @@
                 <option value="">All target languages</option>
               </select>
             </label>
+            <label>Reviewer
+              <select id="cloudReviewerFilter">
+                <option value="">All reviewers</option>
+              </select>
+            </label>
           </div>
           <div id="cloudProjectsList" class="cloud-project-list"></div>
           <div id="cloudProjectsError" class="modal-error" role="alert"></div>
@@ -1122,7 +1127,19 @@
           <button id="closeCloudAdmin" aria-label="Close admin dashboard">✕</button>
         </div>
         <div class="modalbody">
-          <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
+          <div class="cloud-team-toolbar">
+            <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
+            <label>Target language
+              <select id="cloudAdminTargetFilter">
+                <option value="">All target languages</option>
+              </select>
+            </label>
+            <label>Reviewer
+              <select id="cloudAdminReviewerFilter">
+                <option value="">All reviewers</option>
+              </select>
+            </label>
+          </div>
           <div id="cloudAdminList" class="cloud-project-list"></div>
           <div id="cloudAdminError" class="modal-error" role="alert"></div>
         </div>
