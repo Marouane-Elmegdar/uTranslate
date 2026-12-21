@@ -1228,9 +1228,11 @@
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./icu-bundle.js"></script>
-    <script src="./native-bridge-bundle.js"></script>
-    <script src="./cloud-sync-bundle.js"></script>
-    <script src="./app.js"></script>
+    <!-- Bump asset URLs when the DOM/event wiring changes so GitHub Pages and
+         previously installed service workers cannot mix incompatible shells. -->
+    <script src="./icu-bundle.js?v=20261221-2"></script>
+    <script src="./native-bridge-bundle.js?v=20261221-2"></script>
+    <script src="./cloud-sync-bundle.js?v=20261221-2"></script>
+    <script src="./app.js?v=20261221-2"></script>
   </body>
 </html>
