@@ -24,6 +24,60 @@
         "palette-6",
         "palette-7",
       ]);
+      const REVIEW_TAGS = [
+        "China Only",
+        "Feature Removed(Pending deletion)",
+      ];
+      function isAdminUser() {
+        return cloudRole === "admin";
+      }
+      function normalizedTagName(value) {
+        return String(value ?? "").trim().toLocaleLowerCase();
+      }
+      function rowHasReviewTag(row, tagName) {
+        const wanted = normalizedTagName(tagName);
+        return normalizeKeyTags(row?.tags).some(
+          (tag) => normalizedTagName(tag.name) === wanted,
+        );
+      }
+      function rowHasRestrictedReviewTag(row) {
+        return REVIEW_TAGS.some((tag) => rowHasReviewTag(row, tag));
+      }
+      function rowHiddenForCurrentRole(row) {
+        return !isAdminUser() && rowHasRestrictedReviewTag(row);
+      }
+      function workspaceTagNames() {
+        return [
+          ...new Set(
+            rows.flatMap((row) => normalizeKeyTags(row?.tags).map((tag) => tag.name)),
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+      }
+      function refreshTagFilterOptions() {
+        const select = $("tagFilter");
+        if (!select) return;
+        const previous = select.value;
+        const names = workspaceTagNames();
+        select.innerHTML = "";
+        const all = document.createElement("option");
+        all.value = "";
+        all.textContent =
+          languageConfig.toolLanguage === "zh" ? "全部标签" : "All tags";
+        select.appendChild(all);
+        names.forEach((name) => {
+          const option = document.createElement("option");
+          option.value = name;
+          option.textContent = name;
+          select.appendChild(option);
+        });
+        if (names.includes(previous)) select.value = previous;
+        else select.value = "";
+        select.hidden = !isAdminUser();
+      }
+      function cardTagNamesForCurrentUI() {
+        const selected = $("tagFilter")?.value || "";
+        return selected ? [selected] : REVIEW_TAGS;
+      }
       function applyTheme(value, persist = true) {
         const theme = VALID_THEMES.has(value) ? value : DEFAULT_THEME;
         const stylesheet = $("themeStylesheet");
@@ -713,6 +767,7 @@
           restoreTop: "Restore backup",
           refreshKeyTags: "Refresh key tags",
           refreshScreenshotLinks: "Refresh screenshot links",
+          tagFilter: "Filter by tag",
           updateProject: "Update existing project",
           deletedAfterUpdate: "Deleted after update",
           clear: "Clear workspace",
@@ -848,6 +903,7 @@
           restoreTop: "恢复备份",
           refreshKeyTags: "刷新键标签",
           refreshScreenshotLinks: "刷新截图链接",
+          tagFilter: "按标签筛选",
           updateProject: "更新现有项目",
           deletedAfterUpdate: "更新后已删除",
           clear: "清空工作区",
@@ -1080,6 +1136,11 @@
         }
         const q = $("q");
         if (q) q.placeholder = tr("search");
+        const tagFilter = $("tagFilter");
+        if (tagFilter) {
+          refreshTagFilterOptions();
+          tagFilter.setAttribute("aria-label", tr("tagFilter"));
+        }
         const optionMap = {
           confidence: [
             ["any", "anyConfidence"],
@@ -1628,7 +1689,7 @@
       function workspaceProgressSummaryForRows(sourceRows, isDoubleCheck = false) {
         const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : [])
           .map(normalizePersistedRow)
-          .filter((row) => !isDeletedAfterUpdate(row));
+          .filter((row) => !isDeletedAfterUpdate(row) && !rowHiddenForCurrentRole(row));
         const total = normalizedRows.length;
         const unable = normalizedRows.filter(
           (row) => row?.unable_to_translate === true,
@@ -1734,6 +1795,8 @@
         if (roleResult.error) logClientError("Cloud role lookup failed", roleResult.error);
         cloudProfile = profileResult.data || null;
         cloudRole = roleResult.data?.role === "admin" ? "admin" : "reviewer";
+        applyToolLanguage();
+        if (tolgee) render();
         let restoredMembership = false;
         if (
           restoredCloudLink?.workspace_id &&
@@ -2969,7 +3032,9 @@
         const q = $("q").value.trim().toLowerCase();
         const scopes = selectedSearchScopes();
         return rows.filter((r) => {
-          if (isDeletedAfterUpdate(r)) return false;
+          if (isDeletedAfterUpdate(r) || rowHiddenForCurrentRole(r)) return false;
+          const selectedTag = $("tagFilter")?.value || "";
+          if (selectedTag && !rowHasReviewTag(r, selectedTag)) return false;
           if (currentView === "untranslatable" && !r.unable_to_translate) return false;
           if (currentView === "doubleToCheck" && (r.doubleChecked || hasAttentionState(r))) return false;
           if (currentView === "doubleChecked" && (!r.doubleChecked || hasAttentionState(r))) return false;
@@ -3079,7 +3144,9 @@
         }
       }
       function renderDoubleCheck() {
-        const activeRows = rows.filter((r) => !isDeletedAfterUpdate(r));
+        const activeRows = rows.filter(
+          (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
+        );
         const all = activeRows.filter((r) => !hasAttentionState(r)).length;
         const toCheck = activeRows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
         const checked = activeRows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
@@ -3144,11 +3211,13 @@
       function visibleRows() {
         let q = $("q").value.trim().toLowerCase(),
           searchScopes = selectedSearchScopes(),
-          c = $("confidence").value;
+          c = $("confidence").value,
+          selectedTag = $("tagFilter")?.value || "";
         let arr = rows.filter((r) => {
           const deleted = isDeletedAfterUpdate(r);
-          if (currentView === "deleted") return deleted;
-          if (deleted) return false;
+          if (currentView === "deleted") return deleted && !rowHiddenForCurrentRole(r);
+          if (deleted || rowHiddenForCurrentRole(r)) return false;
+          if (selectedTag && !rowHasReviewTag(r, selectedTag)) return false;
           let s = statusOf(r);
           const decided = ["accepted", "rejected", "edited"].includes(s);
           const attention = hasAttentionState(r);
@@ -3246,12 +3315,17 @@
         return arr;
       }
       function render() {
+        refreshTagFilterOptions();
         if (doubleCheckMode) {
           renderDoubleCheck();
           return;
         }
-        const activeRows = rows.filter((r) => !isDeletedAfterUpdate(r));
-        const deletedRows = rows.filter(isDeletedAfterUpdate);
+        const activeRows = rows.filter(
+          (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
+        );
+        const deletedRows = rows.filter(
+          (r) => isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
+        );
         const decisions = activeRows.filter(proposalDecided).length,
           has = activeRows.filter(differs).length,
           pending = activeRows.filter(
@@ -3682,12 +3756,17 @@
         const icuViewButton = hasIcu
           ? `<button type="button" class="small icu-view-toggle" data-act="toggleIcuView" data-key="${esc(rowIdentity(r))}">${esc(showRawIcu ? (zhUI ? "显示预览" : "Show preview") : zhUI ? "显示 ICU" : "Show ICU")}</button>`
           : "";
+        const visibleTagNames = cardTagNamesForCurrentUI();
         const keyTagChips = normalizeKeyTags(r.tags)
+          .filter((tag) => visibleTagNames.some((allowed) => normalizedTagName(allowed) === normalizedTagName(tag.name)))
           .map(
             (tag) =>
               `<span class="chip key-tag-chip" title="${esc(zhUI ? "Tolgee 键标签" : "Tolgee key tag")}">${esc(tag.name)}</span>`,
           )
           .join("");
+        const addTagButton = isAdminUser() && !deletedAfterUpdate
+          ? `<button type="button" class="small key-tag-add" data-act="addReviewTag" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "为此键添加 Tolgee 管理标签" : "Add a managed Tolgee tag to this key")}">${esc(zhUI ? "+ 标签" : "+ Tag")}</button>`
+          : "";
         const deletedChip = deletedAfterUpdate
           ? `<span class="chip deleted-after-update">${esc(zhUI ? "更新后已删除" : "Deleted after update")}</span>`
           : "";
@@ -3832,7 +3911,7 @@
            : `<div class="panelwrap"${targetDirAttr}><div class="label">${esc(zhUI ? "CHATGPT 翻译提案" : "CHATGPT " + tr("proposal"))}</div><div class="panel proposal edit-source"${proposalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "点击后从 ChatGPT 提案开始编辑" : "Click to edit starting from the ChatGPT proposal")}" data-act="editProposal" data-key="${esc(rowIdentity(r))}">${esc(proposalView.text)}${icuPreviewNoteHTML(proposalView, rowIdentity(r))}</div><div class="edit-hint">${esc(tr("clickProposal"))}</div>${warning}</div>`;
         const finalPanel = `<div class="panelwrap"${targetDirAttr}><div class="label">${esc((zhUI ? "最终" : "FINAL") + " " + targetName.toUpperCase() + " · " + tr("exportResult"))}</div><div class="panel edit-source"${finalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "编辑当前最终译文" : "Edit the current final translation")}" data-act="editFinal" data-key="${esc(rowIdentity(r))}">${esc(finalView.text || "") || `<span class="missing">${esc(tr("emptyTarget"))}</span>`}${icuPreviewNoteHTML(finalView, rowIdentity(r))}</div><div class="finalnote" style="margin-top:6px">${esc(decisionText)}</div></div>`;
         const reasonLabel = r.issue_category || (zhUI ? "审核备注" : "Suggestion reason");
-        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}${deletedAfterUpdate ? " deleted-after-update-card" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(statusClass)}">${esc(statusLabel)}</span>${deletedChip}${externalTargetChip}${keyTagChips}${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span></div></div>
+        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}${deletedAfterUpdate ? " deleted-after-update-card" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(statusClass)}">${esc(statusLabel)}</span>${deletedChip}${externalTargetChip}${keyTagChips}${addTagButton}${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span></div></div>
  <div class="cols ${unchangedProposal ? "cols-unchanged" : ""}">${existingPanel}${proposalPanel}${finalPanel}</div>
  ${r.reason ? `<div class="reason reason-desktop"><b>${esc(reasonLabel)}:</b> ${esc(r.reason)}</div><details class="reason reason-mobile"><summary>${esc(reasonLabel)}</summary><div>${esc(r.reason)}</div></details>` : ""}${screenshotHTML(r)}<button type="button" class="context-mobile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}">${esc(zhUI ? "查看截图和上下文" : "View screenshots & context")}</button><details class="context context-desktop"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
 
@@ -4435,6 +4514,43 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       async function act(key, action) {
         const r = findRow(key);
         if (!r) return;
+        if (action === "addReviewTag") {
+          if (!isAdminUser()) return;
+          const selected = String(
+            prompt(
+              languageConfig.toolLanguage === "zh"
+                ? "输入要添加的 Tolgee 标签名称："
+                : "Enter the new Tolgee tag name:",
+              "",
+            ) ?? "",
+          ).trim();
+          if (!selected) return;
+          if (normalizeKeyTags(r.tags).some(
+            (tag) => normalizedTagName(tag.name) === normalizedTagName(selected),
+          )) {
+            notify(
+              languageConfig.toolLanguage === "zh"
+                ? "此键已经有这个标签。"
+                : "This key already has that tag.",
+            );
+            return;
+          }
+          r.tags = normalizeKeyTags([...(r.tags || []), { id: null, name: selected }]);
+          const keyId = String(r.key_id ?? "").trim();
+          [originalTolgeeJson, tolgee].forEach((document) => {
+            const entry = tagMetadataTranslations(document).find(
+              (candidate) => String(candidate?.key_id ?? "").trim() === keyId,
+            );
+            if (entry) entry.tags = clone(r.tags);
+          });
+          render();
+          await persist();
+          notify(
+            `${selected} ${languageConfig.toolLanguage === "zh" ? "已添加；最终导出将包含此标签。" : "added. The final export will include this tag."}`,
+            6000,
+          );
+          return;
+        }
         if (action === "showContext") {
           openContextModalForRow(r);
           return;
@@ -5822,6 +5938,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                   ? "rejected_final_adjustment"
                   : "final_adjustment";
           entry[targetField] = finalTarget;
+          if (
+            Array.isArray(row.tags) ||
+            Object.prototype.hasOwnProperty.call(entry, "tags") ||
+            Object.prototype.hasOwnProperty.call(entry, "keyTags")
+          ) {
+            entry.tags = clone(normalizeKeyTags(row.tags));
+            if (Object.prototype.hasOwnProperty.call(entry, "keyTags"))
+              delete entry.keyTags;
+          }
           if (effectivePluralMode) {
             entry.is_plural = true;
             entry.plural_arg_name = effectivePluralMode.plural_arg_name;
@@ -5995,7 +6120,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         isDoubleCheck = doubleCheckMode,
       ) {
         const reviewRows = (Array.isArray(sourceRows) ? sourceRows : []).filter(
-          (row) => !isDeletedAfterUpdate(row),
+          (row) => !isDeletedAfterUpdate(row) && !rowHiddenForCurrentRole(row),
         );
         const needsClarification = reviewRows.filter(
           (row) =>
@@ -8617,6 +8742,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         "confidence",
         "sort",
         "pageSize",
+        "tagFilter",
       ].forEach((id) =>
         $(id).addEventListener(id === "q" ? "input" : "change", () => {
           page = 1;

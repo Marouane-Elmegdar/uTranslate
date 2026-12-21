@@ -704,6 +704,11 @@
         background: color-mix(in srgb, var(--accent, #6f4cc3) 12%, #fff);
         color: color-mix(in srgb, var(--accent, #6f4cc3) 76%, #172033);
       }
+      .key-tag-add {
+        border: 1px dashed color-mix(in srgb, var(--accent, #6f4cc3) 48%, #cbd3e2);
+        color: color-mix(in srgb, var(--accent, #6f4cc3) 80%, #172033);
+        background: transparent;
+      }
       .chip.deleted-after-update {
         border: 1px solid #c3a35d;
         background: #fff2c9;
