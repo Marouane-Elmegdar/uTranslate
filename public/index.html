@@ -41,6 +41,9 @@
           <button id="setupGenerateFinalPackage" class="utility">
             Generate final package
           </button>
+          <button id="setupUpdateProject" class="utility">
+            Update existing project
+          </button>
           <div class="cloud-setup-controls" aria-label="Cloud account">
             <button id="setupCloudAccount" class="utility">Sign in</button>
             <button id="setupCloudProjects" class="utility" hidden>
@@ -238,6 +241,9 @@
               <button id="autosaveFileTop" hidden>Change saving location</button>
               <button id="backupTop">Download backup</button>
               <button id="restoreTop">Restore backup</button>
+              <button id="refreshKeyTagsTop">Refresh key tags</button>
+              <button id="refreshScreenshotLinksTop">Refresh screenshot links</button>
+              <button id="updateProjectTop">Update existing project</button>
               <button id="cloudProjectsTop" hidden>Team projects</button>
               <button id="cloudAdminTop" hidden>Admin dashboard</button>
             </div>
@@ -319,6 +325,10 @@
           <button class="nav" data-view="untranslatable">
             Unable to translate
             <span class="count" id="nUntranslatable">0</span>
+          </button>
+          <button class="nav" data-view="deleted">
+            Deleted after update
+            <span class="count" id="nDeleted">0</span>
           </button>
           <!--Theme picker: remove these comment markers to show it again.-->
           <label class="live-theme-label" for="liveTheme">
@@ -791,41 +801,6 @@
         </div>
       </div>
     </div>
-    <div
-      class="modalbg"
-      id="sentenceCaseModal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sentenceCaseTitle"
-    >
-      <div class="modal sentence-case-modal">
-        <div class="modalhead">
-          <h2 id="sentenceCaseTitle">Sentence case check</h2>
-          <button id="closeSentenceCase" aria-label="Cancel">✕</button>
-        </div>
-        <div class="modalbody">
-          <p id="sentenceCaseMessage">
-            This entry still lacks sentence case. Proceed anyway?
-          </p>
-          <div class="sentence-case-preview">
-            <div>
-              <strong id="sentenceCaseCurrentLabel">Current text</strong>
-              <p id="sentenceCaseCurrent" dir="auto"></p>
-            </div>
-            <div>
-              <strong id="sentenceCaseSuggestedLabel">With sentence case</strong>
-              <p id="sentenceCaseSuggested" dir="auto"></p>
-            </div>
-          </div>
-        </div>
-        <div class="modalfoot">
-          <button id="proceedWithoutSentenceCase">Yes, proceed anyway</button>
-          <button class="primary" id="applySentenceCaseChoice">
-            Apply sentence case
-          </button>
-        </div>
-      </div>
-    </div>
     <div class="modalbg" id="replaceTermsModal">
       <div class="modal">
         <div class="modalhead">
@@ -1039,6 +1014,79 @@
       accept="application/json,.json"
       aria-label="Choose final transfer JSON"
     />
+    <input
+      type="file"
+      id="keyTagsFile"
+      class="hidden"
+      accept="application/json,.json"
+      aria-label="Choose Tolgee key tags JSON"
+    />
+    <input
+      type="file"
+      id="screenshotLinksFile"
+      class="hidden"
+      accept="application/json,.json"
+      aria-label="Choose latest Tolgee JSON with screenshot links"
+    />
+    <div
+      class="modalbg"
+      id="projectUpdateModal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="projectUpdateTitle"
+    >
+      <div class="modal project-update-modal">
+        <div class="modalhead">
+          <h2 id="projectUpdateTitle">Update existing project</h2>
+          <button id="closeProjectUpdate" aria-label="Close">✕</button>
+        </div>
+        <div class="modalbody">
+          <p id="projectUpdateIntro">
+            Compare the open review workspace with a newer full Tolgee JSON.
+            First prepare a translation input, then return with the translated
+            proposal workspace and apply it without losing existing progress.
+          </p>
+          <div class="drop">
+            <label for="projectUpdateLatestFile">Latest full Tolgee JSON</label>
+            <input
+              id="projectUpdateLatestFile"
+              type="file"
+              accept="application/json,.json"
+            />
+            <small>
+              Required for both stages. It must use the same project ID,
+              language pair, and main branch as the open workspace.
+            </small>
+          </div>
+          <div class="drop">
+            <label for="projectUpdateProposalFile">
+              Translated update proposal workspace
+            </label>
+            <input
+              id="projectUpdateProposalFile"
+              type="file"
+              accept="application/json,.json"
+            />
+            <small>
+              Leave empty when preparing. After ChatGPT translates the
+              generated update input, select its combined proposal workspace
+              here and apply the update.
+            </small>
+          </div>
+          <div id="projectUpdateSummary" class="project-update-summary" hidden></div>
+          <div id="projectUpdateError" class="modal-error" role="alert"></div>
+        </div>
+        <div class="modalfoot">
+          <button id="cancelProjectUpdate">Cancel</button>
+          <button id="prepareProjectUpdate" class="utility">
+            Prepare translation input
+          </button>
+          <button id="applyProjectUpdate" class="primary">
+            Apply translated update
+          </button>
+        </div>
+      </div>
+    </div>
     <div
       class="modalbg"
       id="cloudAuthModal"

@@ -288,4 +288,7 @@ revoke all on function public.set_workspace_tolgee_push_status(uuid, boolean)
 grant execute on function public.set_workspace_tolgee_push_status(uuid, boolean)
   to authenticated;
 
+-- Make newly created tables and RPC functions immediately visible to PostgREST.
+notify pgrst, 'reload schema';
+
 select 'uTranslate team collaboration enabled' as result;

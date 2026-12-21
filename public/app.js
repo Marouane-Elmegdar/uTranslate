@@ -531,6 +531,32 @@
           rule_type: "plural",
         };
       }
+      function normalizeKeyTags(value) {
+        if (!Array.isArray(value)) return [];
+        const normalized = [];
+        const seen = new Set();
+        value.forEach((tag) => {
+          const source =
+            typeof tag === "string"
+              ? { id: null, name: tag }
+              : tag && typeof tag === "object"
+                ? tag
+                : null;
+          if (!source) return;
+          const name = String(source.name ?? "").trim();
+          if (!name) return;
+          const id = source.id == null || String(source.id).trim() === ""
+            ? null
+            : source.id;
+          const identity = id == null
+            ? `name:${name.toLocaleLowerCase()}`
+            : `id:${String(id)}`;
+          if (seen.has(identity)) return;
+          seen.add(identity);
+          normalized.push({ id, name });
+        });
+        return normalized;
+      }
       function normalizePersistedRow(row) {
         if (!row || typeof row !== "object") return row;
         const hasCurrentHumanEdit = row.decision === "edited";
@@ -539,6 +565,7 @@
           (typeof row.proposal === "string" && row.proposal.trim() !== "");
         const normalized = {
           ...row,
+          tags: normalizeKeyTags(row.tags ?? row.keyTags),
           // Combined proposal workspaces do not need to serialize this internal
           // marker. Infer it from their proposal value when they are opened.
           _proposalImported: hasImportedProposal,
@@ -557,6 +584,7 @@
           editedText: hasCurrentHumanEdit ? row.editedText : null,
           doubleChecked: row.doubleChecked === true,
           doubleCheckEdited: row.doubleCheckEdited === true,
+          _deletedAfterUpdate: row._deletedAfterUpdate === true,
         };
         normalized.unable_to_translate = row.unable_to_translate === true;
         normalized.clarification_needed =
@@ -639,105 +667,6 @@
         }
         saveReplacementGlossary(entries);
       }
-      // Manual sentence-case helper. It is never applied automatically.
-      function sentenceCaseTranslation(
-        value,
-        lang = languageConfig.targetCode,
-      ) {
-        if (
-          typeof value !== "string" ||
-          !["en", "es", "pt", "fr"].some((code) => String(lang).toLowerCase().startsWith(code)) ||
-          !value ||
-          looksLikeIcuRule(value)
-        )
-          return value;
-        const protectedParts = [];
-        let text = value.replace(
-          /\{[^{}]+\}|<[^>]*>|%\d*\$?[sdif]|https?:\/\/\S+|`[^`]*`/g,
-          (m) => {
-            const token = `\uE000${protectedParts.length}\uE001`;
-            protectedParts.push(m);
-            return token;
-          },
-        );
-        let firstWord = true;
-        text = text.replace(
-          /[\p{L}][\p{L}\p{M}’'’-]*/gu,
-          (word, offset, whole) => {
-            const before = whole.slice(0, offset);
-            const atSentenceStart =
-              firstWord || /(?:^|[.!?。！？]\s+)[\s\p{P}\p{S}]*$/u.test(before);
-            firstWord = false;
-            // Preserve mixed-case names/identifiers and common short acronyms such as API, LMS, and URL.
-            const isMixedCase =
-              /[\p{Ll}][\p{Lu}]/u.test(word) || /[a-z][A-Z]/.test(word);
-            const isShortAcronym = [
-              "AI",
-              "API",
-              "LMS",
-              "URL",
-              "PDF",
-              "CSV",
-              "HTML",
-              "CSS",
-              "JSON",
-              "XML",
-              "SSO",
-              "ID",
-              "UI",
-              "UX",
-              "SMS",
-              "OTP",
-              "VPN",
-              "FAQ",
-              "QR",
-              "HTTP",
-              "HTTPS",
-              "SQL",
-              "MFA",
-              "GPS",
-              "USB",
-              "NFC",
-              "SAML",
-              "OAuth","4G","PPT",
-              "ULearning","uClass","uLms","uRecord"
-            ].includes(word.toLocaleUpperCase()) ||
-              /^[A-Z0-9]+(?:[-_][A-Z0-9]+)*$/.test(word);
-            let normalized = word;
-            if (!isMixedCase && !isShortAcronym)
-              normalized = word.toLocaleLowerCase(lang);
-            if (atSentenceStart) {
-              const firstLetter = normalized.match(/[\p{L}]/u);
-              if (firstLetter) {
-                const idx = normalized.indexOf(firstLetter[0]);
-                normalized =
-                  normalized.slice(0, idx) +
-                  firstLetter[0].toLocaleUpperCase(lang) +
-                  normalized.slice(idx + 1);
-              }
-            }
-            return normalized;
-          },
-        );
-        return text.replace(
-          /\uE000(\d+)\uE001/g,
-          (_, i) => protectedParts[Number(i)],
-        );
-      }
-      function sentenceCaseSupported() {
-        return ["en", "es", "pt", "fr"].some((code) =>
-          String(languageConfig.targetCode || "").toLowerCase().startsWith(code),
-        );
-      }
-      function sentenceCaseCandidate(value) {
-        if (!sentenceCaseSupported() || looksLikeIcuRule(value)) return String(value ?? "");
-        return sentenceCaseTranslation(String(value ?? ""), languageConfig.targetCode);
-      }
-      function needsSentenceCase(value) {
-        const text = String(value ?? "");
-        return !!text.trim() && sentenceCaseSupported() && !looksLikeIcuRule(text) && sentenceCaseCandidate(text) !== text;
-      }
-
       const UI = {
         en: {
           setupTitle: "Prepare your review workspace",
@@ -782,6 +711,10 @@
           backup: "Download backup",
           report: "Download review report",
           restoreTop: "Restore backup",
+          refreshKeyTags: "Refresh key tags",
+          refreshScreenshotLinks: "Refresh screenshot links",
+          updateProject: "Update existing project",
+          deletedAfterUpdate: "Deleted after update",
           clear: "Clear workspace",
           export: "Export final file",
           loaded: "All strings",
@@ -913,6 +846,10 @@
           backup: "下载备份",
           report: "下载审核报告",
           restoreTop: "恢复备份",
+          refreshKeyTags: "刷新键标签",
+          refreshScreenshotLinks: "刷新截图链接",
+          updateProject: "更新现有项目",
+          deletedAfterUpdate: "更新后已删除",
           clear: "清空工作区",
           export: "导出最终文件",
           loaded: "全部字符串",
@@ -1058,6 +995,10 @@
         text("autosaveFileTop", "chooseToolFolder");
         text("backupTop", "backup");
         text("restoreTop", "restoreTop");
+        text("refreshKeyTagsTop", "refreshKeyTags");
+        text("refreshScreenshotLinksTop", "refreshScreenshotLinks");
+        text("updateProjectTop", "updateProject");
+        text("setupUpdateProject", "updateProject");
         text("liveLanguageLabelText", "liveLanguage");
         const projectMenuLabel = $("projectMenuLabel");
         if (projectMenuLabel)
@@ -1083,6 +1024,7 @@
           reviewed: "reviewed",
           clarification: "clarification",
           untranslatable: "untranslatable",
+          deleted: "deletedAfterUpdate",
           all: "all",
           doubleToCheck: "doubleToCheck",
           doubleChecked: "doubleChecked",
@@ -1684,9 +1626,9 @@
         };
       }
       function workspaceProgressSummaryForRows(sourceRows, isDoubleCheck = false) {
-        const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : []).map(
-          normalizePersistedRow,
-        );
+        const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : [])
+          .map(normalizePersistedRow)
+          .filter((row) => !isDeletedAfterUpdate(row));
         const total = normalizedRows.length;
         const unable = normalizedRows.filter(
           (row) => row?.unable_to_translate === true,
@@ -2433,6 +2375,9 @@
           r?.clarification_needed === true
         );
       }
+      function isDeletedAfterUpdate(r) {
+        return r?._deletedAfterUpdate === true;
+      }
       function proposalDecided(r) {
         return (
           !hasAttentionState(r) &&
@@ -2527,6 +2472,7 @@
             object_id: objectId,
             key_id: x.key_id ?? null,
             namespace: namespaceValue,
+            tags: normalizeKeyTags(x.tags ?? x.keyTags),
             chinese: base,
             english: target,
             _originalEnglish: target,
@@ -3023,6 +2969,7 @@
         const q = $("q").value.trim().toLowerCase();
         const scopes = selectedSearchScopes();
         return rows.filter((r) => {
+          if (isDeletedAfterUpdate(r)) return false;
           if (currentView === "untranslatable" && !r.unable_to_translate) return false;
           if (currentView === "doubleToCheck" && (r.doubleChecked || hasAttentionState(r))) return false;
           if (currentView === "doubleChecked" && (!r.doubleChecked || hasAttentionState(r))) return false;
@@ -3101,10 +3048,10 @@
           if (!button.dataset.normalView) button.dataset.normalView = button.dataset.view;
           const normalView = button.classList.contains("nav-all") ? "all" : button.dataset.normalView;
           if (!doubleCheckMode) {
-            const normalLabels = { all: "All strings", unchanged: "Unchanged proposals", checkedUnchanged: "Checked unchanged proposals", pending: "Pending review", accepted: "Accepted / edited", rejected: "Rejected", clarification: "Needs human clarification", untranslatable: "Unable to translate" };
+            const normalLabels = { all: "All strings", unchanged: "Unchanged proposals", checkedUnchanged: "Checked unchanged proposals", pending: "Pending review", accepted: "Accepted / edited", rejected: "Rejected", clarification: "Needs human clarification", untranslatable: "Unable to translate", deleted: "Deleted after update" };
             button.dataset.view = normalView;
             button.classList.remove("hidden");
-            button.childNodes[0].textContent = `${languageConfig.toolLanguage === "zh" ? ({ all: "全部字符串", unchanged: "未更改提案", checkedUnchanged: "已检查的未更改提案", pending: "待审核", accepted: "已接受 / 已编辑", rejected: "已拒绝", clarification: "需要人工澄清", untranslatable: "无法翻译" }[normalView] || normalLabels[normalView]) : normalLabels[normalView]} `;
+            button.childNodes[0].textContent = `${languageConfig.toolLanguage === "zh" ? ({ all: "全部字符串", unchanged: "未更改提案", checkedUnchanged: "已检查的未更改提案", pending: "待审核", accepted: "已接受 / 已编辑", rejected: "已拒绝", clarification: "需要人工澄清", untranslatable: "无法翻译", deleted: "更新后已删除" }[normalView] || normalLabels[normalView]) : normalLabels[normalView]} `;
             return;
           }
           const key = normalView === "untranslatable"
@@ -3132,11 +3079,12 @@
         }
       }
       function renderDoubleCheck() {
-        const all = rows.filter((r) => !hasAttentionState(r)).length;
-        const toCheck = rows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
-        const checked = rows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
-        const unable = rows.filter((r) => r.unable_to_translate).length;
-        const reviewable = rows.length;
+        const activeRows = rows.filter((r) => !isDeletedAfterUpdate(r));
+        const all = activeRows.filter((r) => !hasAttentionState(r)).length;
+        const toCheck = activeRows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
+        const checked = activeRows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
+        const unable = activeRows.filter((r) => r.unable_to_translate).length;
+        const reviewable = activeRows.length;
         const mobilePercent = reviewable
           ? Math.round((checked / reviewable) * 100)
           : 0;
@@ -3198,6 +3146,9 @@
           searchScopes = selectedSearchScopes(),
           c = $("confidence").value;
         let arr = rows.filter((r) => {
+          const deleted = isDeletedAfterUpdate(r);
+          if (currentView === "deleted") return deleted;
+          if (deleted) return false;
           let s = statusOf(r);
           const decided = ["accepted", "rejected", "edited"].includes(s);
           const attention = hasAttentionState(r);
@@ -3299,32 +3250,34 @@
           renderDoubleCheck();
           return;
         }
-        const decisions = rows.filter(proposalDecided).length,
-          has = rows.filter(differs).length,
-          pending = rows.filter(
+        const activeRows = rows.filter((r) => !isDeletedAfterUpdate(r));
+        const deletedRows = rows.filter(isDeletedAfterUpdate);
+        const decisions = activeRows.filter(proposalDecided).length,
+          has = activeRows.filter(differs).length,
+          pending = activeRows.filter(
             (r) =>
               statusOf(r) === "pending" &&
               differs(r) &&
               !hasAttentionState(r),
           ).length,
-          approved = rows.filter((r) =>
+          approved = activeRows.filter((r) =>
             !hasAttentionState(r) &&
             ["accepted", "edited"].includes(statusOf(r)),
           ).length,
-          acceptedQueue = rows.filter(
+          acceptedQueue = activeRows.filter(
             (r) =>
               ["accepted", "edited"].includes(statusOf(r)) &&
               !isUnchangedProposal(r) &&
               !hasAttentionState(r),
           ).length,
-          rejected = rows.filter(
+          rejected = activeRows.filter(
             (r) => !hasAttentionState(r) && statusOf(r) === "rejected",
           ).length,
-          rejectedQueue = rows.filter(
+          rejectedQueue = activeRows.filter(
             (r) => statusOf(r) === "rejected" && !hasAttentionState(r),
           ).length,
-          reviewed = rows.filter(hasReviewDecision).length;
-        $("total").textContent = rows.length;
+          reviewed = activeRows.filter(hasReviewDecision).length;
+        $("total").textContent = activeRows.length;
         $("pending").textContent = pending;
         $("approved").textContent = approved;
         $("rejected").textContent = rejected;
@@ -3333,12 +3286,12 @@
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已审核" : "reviewed";
         if (currentView === "pending") {
-          pool = rows.filter((r) => differs(r) && !hasAttentionState(r));
+          pool = activeRows.filter((r) => differs(r) && !hasAttentionState(r));
           done = pool.filter(proposalDecided).length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已决定" : "decided";
         } else if (currentView === "unchanged") {
-          pool = rows.filter(
+          pool = activeRows.filter(
             (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter((r) =>
@@ -3349,7 +3302,7 @@
               ? "已接受或编辑"
               : "accepted or edited";
         } else if (currentView === "checkedUnchanged") {
-          pool = rows.filter(
+          pool = activeRows.filter(
             (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter(isCheckedUnchangedProposal).length;
@@ -3358,7 +3311,7 @@
               ? "已检查"
               : "checked";
         } else if (currentView === "accepted") {
-          pool = rows.filter(
+          pool = activeRows.filter(
             (r) =>
               differs(r) &&
               !isUnchangedProposal(r) &&
@@ -3372,12 +3325,12 @@
               ? "已接受或编辑"
               : "accepted or edited";
         } else if (currentView === "rejected") {
-          pool = rows.filter((r) => differs(r) && !hasAttentionState(r));
+          pool = activeRows.filter((r) => differs(r) && !hasAttentionState(r));
           done = pool.filter((r) => statusOf(r) === "rejected").length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已拒绝" : "rejected";
         } else if (currentView === "needs") {
-          pool = rows.filter(
+          pool = activeRows.filter(
             (r) =>
               !hasAttentionState(r) &&
               (differs(r) ||
@@ -3388,15 +3341,20 @@
           );
           done = pool.filter(hasReviewDecision).length;
         } else if (currentView === "clarification") {
-          pool = rows.filter(
+          pool = activeRows.filter(
             (r) => r.clarification_needed && !r.unable_to_translate,
           );
           done = 0;
         } else if (currentView === "untranslatable") {
-          pool = rows.filter((r) => r.unable_to_translate);
+          pool = activeRows.filter((r) => r.unable_to_translate);
           done = 0;
+        } else if (currentView === "deleted") {
+          pool = deletedRows;
+          done = deletedRows.length;
+          progressVerb =
+            languageConfig.toolLanguage === "zh" ? "已归档" : "archived";
         } else {
-          pool = rows;
+          pool = activeRows;
           done = reviewed;
         }
         const percent = pool.length
@@ -3419,24 +3377,25 @@
         $("nPending").textContent = pending;
         $("nApproved").textContent = acceptedQueue;
         $("nRejected").textContent = rejectedQueue;
-        const uncheckedUnchangedCount = rows.filter(
+        const uncheckedUnchangedCount = activeRows.filter(
           isUncheckedUnchangedProposal,
         ).length;
-        const checkedUnchangedCount = rows.filter(
+        const checkedUnchangedCount = activeRows.filter(
           (r) => isCheckedUnchangedProposal(r) && !hasAttentionState(r),
         ).length;
         $("nUnchanged").textContent = uncheckedUnchangedCount;
         $("nCheckedUnchanged").textContent = checkedUnchangedCount;
         if ($("nReviewed")) $("nReviewed").textContent = reviewed;
-        $("nClarification").textContent = rows.filter(
+        $("nClarification").textContent = activeRows.filter(
           (r) => r.clarification_needed && !r.unable_to_translate,
         ).length;
-        $("nUntranslatable").textContent = rows.filter(
+        $("nUntranslatable").textContent = activeRows.filter(
           (r) => r.unable_to_translate,
         ).length;
-        $("nAll").textContent = rows.filter(
+        $("nAll").textContent = activeRows.filter(
           (r) => !hasAttentionState(r),
         ).length;
+        if ($("nDeleted")) $("nDeleted").textContent = deletedRows.length;
         const arr = visibleRows(),
           size = Number($("pageSize").value) || 20,
           pages = Math.max(1, Math.ceil(arr.length / size));
@@ -3700,7 +3659,8 @@
           baseName = languageLabel(languageConfig.baseCode),
           targetName = languageLabel(languageConfig.targetCode),
           zhUI = languageConfig.toolLanguage === "zh",
-          unchangedProposal = isUnchangedProposal(r);
+          unchangedProposal = isUnchangedProposal(r),
+          deletedAfterUpdate = isDeletedAfterUpdate(r);
         const previewValues = rowIcuPreviewValues(r);
         const targetDirAttr = isRtlLanguage() ? ' dir="rtl"' : "";
         const hasIcu = [r.chinese, r.english, r.proposal, finalEnglish(r)].some(
@@ -3721,6 +3681,18 @@
               : "";
         const icuViewButton = hasIcu
           ? `<button type="button" class="small icu-view-toggle" data-act="toggleIcuView" data-key="${esc(rowIdentity(r))}">${esc(showRawIcu ? (zhUI ? "显示预览" : "Show preview") : zhUI ? "显示 ICU" : "Show ICU")}</button>`
+          : "";
+        const keyTagChips = normalizeKeyTags(r.tags)
+          .map(
+            (tag) =>
+              `<span class="chip key-tag-chip" title="${esc(zhUI ? "Tolgee 键标签" : "Tolgee key tag")}">${esc(tag.name)}</span>`,
+          )
+          .join("");
+        const deletedChip = deletedAfterUpdate
+          ? `<span class="chip deleted-after-update">${esc(zhUI ? "更新后已删除" : "Deleted after update")}</span>`
+          : "";
+        const externalTargetChip = r._externalTargetChangedAfterUpdate
+          ? `<span class="chip pending" title="${esc(zhUI ? "Tolgee 中的目标译文在本次项目更新前已被外部修改；现有审核决定已保留。" : "The target translation changed externally in Tolgee before this project update. The existing review decision was preserved.")}">${esc(zhUI ? "外部目标译文已更改" : "External target changed")}</span>`
           : "";
         const conf = Number.isFinite(r.confidence)
           ? `<span class="chip conf">${zhUI ? "置信度估计" : "Confidence estimate"}: ${r.confidence}/100</span>`
@@ -3806,8 +3778,11 @@
                 (isRtlLanguage(languageConfig.baseCode) && sourceView.preview)
               ? ' dir="rtl"'
               : ' dir="ltr"';
-        const decisionText =
-          s === "accepted"
+        const decisionText = deletedAfterUpdate
+          ? zhUI
+            ? "此键已从最新项目中删除；保留审核历史，但不会导出。"
+            : "This key was deleted from the latest project. Its review history is preserved, but it will not be exported."
+          : s === "accepted"
             ? zhUI
               ? "已接受；将此条目标记为已审核。"
               : "Accepted; this key will be marked as reviewed."
@@ -3842,6 +3817,7 @@
         else if (differs(r) && ["accepted", "rejected", "edited"].includes(s))
           actions = `<button class="small" data-act="undo" data-key="${esc(rowIdentity(r))}">${tr("undo")}</button>`;
          actions += `<button class="small ${r.unable_to_translate ? "bad" : ""}" data-act="toggleUntranslatable" data-key="${esc(rowIdentity(r))}">${r.unable_to_translate ? tr("flagged") : tr("unableFlag")}</button>`;
+        if (deletedAfterUpdate) actions = "";
         const reviewedClass =
           s === "accepted"
             ? " review-accepted"
@@ -3856,7 +3832,7 @@
            : `<div class="panelwrap"${targetDirAttr}><div class="label">${esc(zhUI ? "CHATGPT 翻译提案" : "CHATGPT " + tr("proposal"))}</div><div class="panel proposal edit-source"${proposalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "点击后从 ChatGPT 提案开始编辑" : "Click to edit starting from the ChatGPT proposal")}" data-act="editProposal" data-key="${esc(rowIdentity(r))}">${esc(proposalView.text)}${icuPreviewNoteHTML(proposalView, rowIdentity(r))}</div><div class="edit-hint">${esc(tr("clickProposal"))}</div>${warning}</div>`;
         const finalPanel = `<div class="panelwrap"${targetDirAttr}><div class="label">${esc((zhUI ? "最终" : "FINAL") + " " + targetName.toUpperCase() + " · " + tr("exportResult"))}</div><div class="panel edit-source"${finalPanelDirAttr} role="button" tabindex="0" title="${esc(zhUI ? "编辑当前最终译文" : "Edit the current final translation")}" data-act="editFinal" data-key="${esc(rowIdentity(r))}">${esc(finalView.text || "") || `<span class="missing">${esc(tr("emptyTarget"))}</span>`}${icuPreviewNoteHTML(finalView, rowIdentity(r))}</div><div class="finalnote" style="margin-top:6px">${esc(decisionText)}</div></div>`;
         const reasonLabel = r.issue_category || (zhUI ? "审核备注" : "Suggestion reason");
-        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(statusClass)}">${esc(statusLabel)}</span>${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span></div></div>
+        return `<article class="item${reviewedClass}${unchangedProposal ? " item-unchanged-proposal" : ""}${deletedAfterUpdate ? " deleted-after-update-card" : ""}" data-row-key="${esc(rowIdentity(r))}"><div class="itemhead"><div style="min-width:0"><div class="source-line"><div class="zh"${sourcePanelDirAttr}>${esc(sourceView.text || tr("noSource"))}</div><button type="button" class="copy-source" data-act="copySource" data-key="${esc(rowIdentity(r))}" title="${esc(zhUI ? "复制显示的源文本" : `Copy displayed ${baseName} source text`)}">${esc(zhUI ? "复制源文" : `Copy ${baseName}`)}</button><button type="button" class="mobile-profile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}" aria-label="${esc(zhUI ? "查看条目详情" : "View entry details")}">ⓘ</button></div><div class="key" title="Tolgee key: ${esc(r.key)} · Object ID: ${esc(r.object_id ?? "—")} · ID: ${esc(r.key_id ?? "—")}">${esc(r.key)}${r.namespace ? ` · namespace: ${esc(r.namespace)}` : ""}${r.object_id ? ` <span class="object-id-meta">· object: ${esc(r.object_id)}</span>` : ""} · ID: ${esc(r.key_id ?? "—")}</div></div><div class="chips"><span class="chip ${esc(statusClass)}">${esc(statusLabel)}</span>${deletedChip}${externalTargetChip}${keyTagChips}${conf}${icuChip}${tolgeePluralChip}${icuViewButton}<span class="chip">Tolgee: ${esc(r.translation_state || "unknown")}</span></div></div>
  <div class="cols ${unchangedProposal ? "cols-unchanged" : ""}">${existingPanel}${proposalPanel}${finalPanel}</div>
  ${r.reason ? `<div class="reason reason-desktop"><b>${esc(reasonLabel)}:</b> ${esc(r.reason)}</div><details class="reason reason-mobile"><summary>${esc(reasonLabel)}</summary><div>${esc(r.reason)}</div></details>` : ""}${screenshotHTML(r)}<button type="button" class="context-mobile-button" data-act="showContext" data-key="${esc(rowIdentity(r))}">${esc(zhUI ? "查看截图和上下文" : "View screenshots & context")}</button><details class="context context-desktop"><summary>${esc(tr("context"))}</summary><div>${esc(r.context_description || "(No context description)")}
 
@@ -4358,53 +4334,6 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         render();
         persist();
       }
-      let sentenceCasePromptResolve = null;
-      function finishSentenceCasePrompt(choice) {
-        $("sentenceCaseModal").classList.remove("open");
-        const resolve = sentenceCasePromptResolve;
-        sentenceCasePromptResolve = null;
-        if (resolve) resolve(choice);
-      }
-      function requestSentenceCaseChoice(value) {
-        const current = String(value ?? "");
-        if (!needsSentenceCase(current))
-          return Promise.resolve({ choice: "proceed", value: current });
-        const suggested = sentenceCaseCandidate(current);
-        const zh = languageConfig.toolLanguage === "zh";
-        $("sentenceCaseTitle").textContent = zh
-          ? "句首字母大写检查"
-          : "Sentence case check";
-        $("sentenceCaseMessage").textContent = zh
-          ? "此条目仍不符合句首字母大写格式。仍要继续吗？"
-          : "This entry still lacks sentence case. Proceed anyway?";
-        $("sentenceCaseCurrentLabel").textContent = zh ? "当前文本" : "Current text";
-        $("sentenceCaseSuggestedLabel").textContent = zh
-          ? "应用句首字母大写后"
-          : "With sentence case";
-        $("sentenceCaseCurrent").textContent = current;
-        $("sentenceCaseSuggested").textContent = suggested;
-        $("proceedWithoutSentenceCase").textContent = zh
-          ? "是，仍然继续"
-          : "Yes, proceed anyway";
-        $("applySentenceCaseChoice").textContent = zh
-          ? "应用句首字母大写"
-          : "Apply sentence case";
-        if (sentenceCasePromptResolve) sentenceCasePromptResolve("cancel");
-        $("sentenceCaseModal").classList.add("open");
-        return new Promise((resolve) => {
-          sentenceCasePromptResolve = (choice) =>
-            resolve({
-              choice,
-              value: choice === "apply" ? suggested : current,
-            });
-        });
-      }
-      $("closeSentenceCase").onclick = () => finishSentenceCasePrompt("cancel");
-      $("proceedWithoutSentenceCase").onclick = () =>
-        finishSentenceCasePrompt("proceed");
-      $("applySentenceCaseChoice").onclick = () =>
-        finishSentenceCasePrompt("apply");
-
       function renderContextProfileImage() {
         const row = findRow(activeContextProfileKey);
         const screenshotIndex =
@@ -4516,15 +4445,19 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           render();
           return;
         }
+        if (
+          isDeletedAfterUpdate(r) &&
+          !["copySource", "showScreenshot"].includes(action)
+        ) {
+          notify(
+            languageConfig.toolLanguage === "zh"
+              ? "此键已在项目更新后归档；其审核历史为只读。"
+              : "This key was archived after the project update. Its review history is read-only.",
+          );
+          return;
+        }
         if (action === "doubleCheckToggle") {
           if (!r.doubleChecked) {
-            const sentenceChoice = await requestSentenceCaseChoice(finalEnglish(r));
-            if (sentenceChoice.choice === "cancel") return;
-            if (sentenceChoice.choice === "apply") {
-              r.finalEnglish = sentenceChoice.value;
-              r.doubleCheckEdited = true;
-              r.doubleCheckEditedAt = new Date().toISOString();
-            }
             clearAttentionState(r);
           }
           r.doubleChecked = !r.doubleChecked;
@@ -4590,23 +4523,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           return;
         } else if (action === "acceptUnchanged") {
           if (!isUnchangedProposal(r)) return;
-          const sentenceChoice = await requestSentenceCaseChoice(
-            hasProposal(r) ? r.proposal : r.english,
-          );
-          if (sentenceChoice.choice === "cancel") return;
           const before = decisionSnapshot(r);
           clearAttentionState(r);
-          r.decision =
-            sentenceChoice.choice === "apply" ? "edited" : "accepted";
+          r.decision = "accepted";
           r.decisionAt = new Date().toISOString();
-          r.finalEnglish =
-            sentenceChoice.choice === "apply"
-              ? sentenceChoice.value
-              : undefined;
-          if (sentenceChoice.choice === "apply") {
-            r.editedFrom = "sentenceCase";
-            r.editedText = sentenceChoice.value;
-          }
+          r.finalEnglish = undefined;
           r.pluralModeRequest = null;
           markReviewed(r);
           notify(
@@ -4625,13 +4546,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             notify(`Cannot accept this ICU proposal: ${icuCheck.error}`, 7000);
             return;
           }
-          const sentenceChoice = await requestSentenceCaseChoice(r.proposal);
-          if (sentenceChoice.choice === "cancel") return;
           const before = decisionSnapshot(r);
-          if (sentenceChoice.choice === "apply") {
-            r.proposal = sentenceChoice.value;
-            checkPlaceholders(r);
-          }
           clearAttentionState(r);
           r.decision = "accepted";
           r.decisionAt = new Date().toISOString();
@@ -4650,16 +4565,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             },
           );
         } else if (action === "reject") {
-          const sentenceChoice = await requestSentenceCaseChoice(r.english);
-          if (sentenceChoice.choice === "cancel") return;
           const before = decisionSnapshot(r);
           clearAttentionState(r);
           r.decision = "rejected";
           r.decisionAt = new Date().toISOString();
-          r.finalEnglish =
-            sentenceChoice.choice === "apply"
-              ? sentenceChoice.value
-              : undefined;
+          r.finalEnglish = undefined;
           r.pluralModeRequest = null;
           markReviewed(r);
           notify(
@@ -5314,15 +5224,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           );
           return;
         }
-        const sentenceChoice = await requestSentenceCaseChoice(
-          $("editText").value,
-        );
-        if (sentenceChoice.choice === "cancel") return;
-        const editedValue = sentenceChoice.value;
-        if (sentenceChoice.choice === "apply") {
-          $("editText").value = editedValue;
-          showPlaceholderWarning(r, editedValue);
-        }
+        const editedValue = $("editText").value;
         r.pluralModeRequest =
           r._originalIsPlural !== true && activePluralModeDraft
             ? {
@@ -5775,6 +5677,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       function buildFinalDocumentAndReport() {
         if (!tolgee || !Array.isArray(rows))
           throw Error("Import a Tolgee JSON file first.");
+        const exportRows = rows.filter((row) => !isDeletedAfterUpdate(row));
+        const archivedDeletedRows = rows.filter(isDeletedAfterUpdate);
         const finalDocument = clone(
           originalTolgeeJson || sourceDocumentFallback(tolgee),
         );
@@ -5787,15 +5691,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         };
         if (!Array.isArray(finalDocument.translations))
           throw Error("The original JSON no longer contains translations[].");
-        if (finalDocument.translations.length !== rows.length)
+        if (finalDocument.translations.length !== exportRows.length)
           throw Error(
-            `Export stopped because the original JSON has ${finalDocument.translations.length} entries but the review workspace has ${rows.length}.`,
+            `Export stopped because the latest source JSON has ${finalDocument.translations.length} entries but the active review workspace has ${exportRows.length}.`,
           );
 
         const byKeyId = new Map();
         const byObjectId = new Map();
         const byOriginalIndex = new Map();
-        rows.forEach((row) => {
+        exportRows.forEach((row) => {
           if (row.key_id != null && String(row.key_id).trim() !== "")
             byKeyId.set(String(row.key_id), row);
           if (row.object_id != null && String(row.object_id).trim() !== "")
@@ -5916,7 +5820,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                 : status === "rejected" &&
                     typeof row.finalEnglish === "string"
                   ? "rejected_final_adjustment"
-                  : "sentence_case_normalization";
+                  : "final_adjustment";
           entry[targetField] = finalTarget;
           if (effectivePluralMode) {
             entry.is_plural = true;
@@ -5971,7 +5875,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             plural_mode_change: pluralModeChange,
           });
         });
-        if (usedRows.size !== rows.length)
+        if (usedRows.size !== exportRows.length)
           throw Error("Export stopped because not every reviewed row was matched.");
 
         const count = (predicate) => records.filter(predicate).length;
@@ -5995,6 +5899,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           report_type: "translation_review_report",
           generated_at: new Date().toISOString(),
           project: clone(finalDocument.project || tolgee.project || {}),
+          archived_deleted_after_update: archivedDeletedRows.map((row) => ({
+            key_id: row.key_id ?? null,
+            object_id: row.object_id ?? null,
+            key: row.key,
+            namespace: row.namespace ?? null,
+            preserved_decision: statusOf(row),
+            deleted_after_update_at: row.deletedAfterUpdateAt || null,
+          })),
           base_language: exactLanguageTag("base"),
           target_language: exactLanguageTag("target"),
           order_preserved: true,
@@ -6031,10 +5943,6 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             ),
             unable_to_translate: count(
               (record) => record.unable_to_translate,
-            ),
-            sentence_case_normalized: count(
-              (record) =>
-                record.change_source === "sentence_case_normalization",
             ),
             icu_entries: count((record) => record.icu),
             icu_entries_created: count((record) => record.icu_created),
@@ -6086,7 +5994,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         sourceRows = rows,
         isDoubleCheck = doubleCheckMode,
       ) {
-        const reviewRows = Array.isArray(sourceRows) ? sourceRows : [];
+        const reviewRows = (Array.isArray(sourceRows) ? sourceRows : []).filter(
+          (row) => !isDeletedAfterUpdate(row),
+        );
         const needsClarification = reviewRows.filter(
           (row) =>
             row?.clarification_needed === true &&
@@ -6150,7 +6060,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         payload.final_transfer_note =
           "Final-ready review handoff. Use Generate final package to create the final reviewed JSON and review report.";
         payload.final_transfer_summary = {
-          total_entries: rows.length,
+          total_entries: rows.filter((row) => !isDeletedAfterUpdate(row)).length,
+          archived_deleted_after_update: rows.filter(isDeletedAfterUpdate).length,
           pending: readiness.pending.length,
           pending_changed_proposals: readiness.pendingChanged.length,
           needs_human_clarification: readiness.needsClarification.length,
@@ -6453,14 +6364,16 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       function syncProject() {
         let p = tolgee?.project || {};
         const zh = languageConfig.toolLanguage === "zh";
+        const activeCount = rows.filter((row) => !isDeletedAfterUpdate(row)).length;
+        const archivedCount = rows.length - activeCount;
         $("projectTitle").textContent = p.name
           ? `${p.name} · ${zh ? "翻译审核" : "Translation review"}`
           : zh
             ? "翻译审核工作区"
             : "Translation review workspace";
         $("notice").textContent = zh
-          ? `Tolgee 项目：${p.name || "未知"}（ID ${p.id ?? "—"}）。已加载 ${rows.length} 条字符串。源语言：${languageLabel(languageConfig.baseCode)}；目标语言：${languageLabel(languageConfig.targetCode)}。`
-          : `Tolgee project: ${p.name || "Unknown"} (ID ${p.id ?? "—"}). ${rows.length} strings loaded. Source: ${languageLabel(languageConfig.baseCode)}; target: ${languageLabel(languageConfig.targetCode)}. Existing translation state is retained as metadata.`;
+          ? `Tolgee 项目：${p.name || "未知"}（ID ${p.id ?? "—"}）。已加载 ${activeCount} 个活动键${archivedCount ? `；保留 ${archivedCount} 个更新后已删除键的审核历史` : ""}。源语言：${languageLabel(languageConfig.baseCode)}；目标语言：${languageLabel(languageConfig.targetCode)}。`
+          : `Tolgee project: ${p.name || "Unknown"} (ID ${p.id ?? "—"}). ${activeCount} active keys loaded${archivedCount ? `; review history retained for ${archivedCount} keys deleted after update` : ""}. Source: ${languageLabel(languageConfig.baseCode)}; target: ${languageLabel(languageConfig.targetCode)}. Existing translation state is retained as metadata.`;
       }
       function readFile(file) {
         return new Promise((resolve, reject) => {
@@ -6475,6 +6388,522 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           reader.onerror = () => reject(Error("Could not read " + file.name));
           reader.readAsText(file);
         });
+      }
+      function tagMetadataTranslations(document) {
+        return Array.isArray(document?.translations)
+          ? document.translations
+          : [];
+      }
+      function mergeTagsIntoDocument(document, tagsByKeyId) {
+        let matched = 0;
+        tagMetadataTranslations(document).forEach((entry) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId || !tagsByKeyId.has(keyId)) return;
+          entry.tags = clone(tagsByKeyId.get(keyId));
+          matched += 1;
+        });
+        return matched;
+      }
+      function normalizeScreenshotLinks(value) {
+        if (!Array.isArray(value)) return [];
+        return value
+          .filter((screenshot) => screenshot && typeof screenshot === "object")
+          .map((screenshot) => {
+            const { _previewDataUrl, ...metadata } = screenshot;
+            return { ...metadata, _previewDataUrl: null };
+          });
+      }
+      function mergeScreenshotsIntoDocument(document, screenshotsByKeyId) {
+        let matched = 0;
+        tagMetadataTranslations(document).forEach((entry) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId || !screenshotsByKeyId.has(keyId)) return;
+          entry.screenshots = clone(screenshotsByKeyId.get(keyId)).map(
+            ({ _previewDataUrl, ...metadata }) => metadata,
+          );
+          matched += 1;
+        });
+        return matched;
+      }
+      async function refreshKeyTags(data) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the review project before refreshing its tags.");
+        if (!data || data.type !== "tolgee_key_tags" || data.schema_version !== 1)
+          throw Error("This is not a supported Tolgee key-tags JSON file.");
+        const activeProjectId = String(tolgee.project?.id ?? "").trim();
+        const metadataProjectId = String(data.project?.id ?? "").trim();
+        if (!activeProjectId || metadataProjectId !== activeProjectId)
+          throw Error(
+            `Project mismatch: this workspace is ${activeProjectId || "unknown"}, but the tag file is ${metadataProjectId || "unknown"}.`,
+          );
+        if (String(data.project?.branch ?? "").trim() !== "main")
+          throw Error("The tag file must come from the exact main branch.");
+        if (String(tolgee.project?.branch ?? "").trim() !== "main")
+          throw Error("The open review workspace is not on the main branch.");
+        if (!Array.isArray(data.keys))
+          throw Error("The tag file is missing its keys array.");
+
+        const tagsByKeyId = new Map();
+        const metadataByKeyId = new Map();
+        data.keys.forEach((entry, index) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId)
+            throw Error(`Tag record ${index + 1} is missing key_id.`);
+          if (tagsByKeyId.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the tag file.`);
+          tagsByKeyId.set(keyId, normalizeKeyTags(entry.tags));
+          metadataByKeyId.set(keyId, entry);
+        });
+
+        const activeKeyIds = new Set();
+        let matchedRows = 0;
+        rows.forEach((row) => {
+          const keyId = row?.key_id == null ? "" : String(row.key_id).trim();
+          if (!keyId) return;
+          activeKeyIds.add(keyId);
+          if (!tagsByKeyId.has(keyId)) return;
+          const metadata = metadataByKeyId.get(keyId);
+          if (
+            metadata?.key != null &&
+            String(metadata.key) !== String(row.key ?? "")
+          )
+            throw Error(`Key identity mismatch for key_id ${keyId}.`);
+          row.tags = clone(tagsByKeyId.get(keyId));
+          matchedRows += 1;
+        });
+        if (!matchedRows)
+          throw Error("No tag records matched the open review workspace.");
+
+        const unmatchedTagRecords = [...tagsByKeyId.keys()].filter(
+          (keyId) => !activeKeyIds.has(keyId),
+        );
+        const activeRowsAbsentFromFile = [...activeKeyIds].filter(
+          (keyId) => !tagsByKeyId.has(keyId),
+        );
+        mergeTagsIntoDocument(originalTolgeeJson, tagsByKeyId);
+        mergeTagsIntoDocument(tolgee, tagsByKeyId);
+        render();
+        await persist();
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? `已刷新 ${matchedRows} 个条目的标签；审核进度保持不变。标签文件中有 ${unmatchedTagRecords.length} 个未匹配条目，工作区有 ${activeRowsAbsentFromFile.length} 个条目不在标签文件中。`
+            : `Tags refreshed for ${matchedRows} entries; review progress was preserved. ${unmatchedTagRecords.length} tag-file records were unmatched, and ${activeRowsAbsentFromFile.length} workspace entries were absent from the tag file.`,
+          9000,
+        );
+        return {
+          matchedRows,
+          unmatchedTagRecords: unmatchedTagRecords.length,
+          activeRowsAbsentFromFile: activeRowsAbsentFromFile.length,
+        };
+      }
+      async function refreshScreenshotLinks(data) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the review project before refreshing screenshot links.");
+        if (!data?.project || !Array.isArray(data.translations))
+          throw Error("Choose a complete Tolgee JSON containing translations[].");
+        const activeProjectId = String(tolgee.project?.id ?? "").trim();
+        const sourceProjectId = String(data.project.id ?? "").trim();
+        if (!activeProjectId || sourceProjectId !== activeProjectId)
+          throw Error(
+            `Project mismatch: this workspace is ${activeProjectId || "unknown"}, but the screenshot-link file is ${sourceProjectId || "unknown"}.`,
+          );
+        if (String(data.project.branch ?? "").trim() !== "main")
+          throw Error("The screenshot-link source must come from the exact main branch.");
+        const screenshotsByKeyId = new Map();
+        data.translations.forEach((entry, index) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId)
+            throw Error(`Screenshot-link record ${index + 1} is missing key_id.`);
+          if (screenshotsByKeyId.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the screenshot-link source.`);
+          screenshotsByKeyId.set(
+            keyId,
+            normalizeScreenshotLinks(entry.screenshots),
+          );
+        });
+        const activeKeyIds = new Set();
+        let matchedRows = 0;
+        rows.forEach((row) => {
+          const keyId = row?.key_id == null ? "" : String(row.key_id).trim();
+          if (!keyId) return;
+          activeKeyIds.add(keyId);
+          if (!screenshotsByKeyId.has(keyId)) return;
+          row.screenshots = clone(screenshotsByKeyId.get(keyId));
+          matchedRows += 1;
+        });
+        if (!matchedRows)
+          throw Error("No screenshot-link records matched the open review workspace.");
+        const unmatchedSourceRecords = [...screenshotsByKeyId.keys()].filter(
+          (keyId) => !activeKeyIds.has(keyId),
+        ).length;
+        const activeRowsAbsentFromSource = [...activeKeyIds].filter(
+          (keyId) => !screenshotsByKeyId.has(keyId),
+        ).length;
+        mergeScreenshotsIntoDocument(originalTolgeeJson, screenshotsByKeyId);
+        mergeScreenshotsIntoDocument(tolgee, screenshotsByKeyId);
+        render();
+        await persist();
+        const linkedRows = rows.filter((row) =>
+          (row.screenshots || []).some((screenshot) => screenshotImageUrl(screenshot)),
+        ).length;
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? `已为 ${matchedRows} 个条目刷新截图链接；${linkedRows} 个当前条目有关联截图。审核进度保持不变。${unmatchedSourceRecords} 个新文件条目暂未匹配。`
+            : `Screenshot links refreshed for ${matchedRows} entries; ${linkedRows} current entries have linked screenshots. Review progress was preserved. ${unmatchedSourceRecords} newer source entries were unmatched for now.`,
+          9000,
+        );
+        return {
+          matchedRows,
+          linkedRows,
+          unmatchedSourceRecords,
+          activeRowsAbsentFromSource,
+        };
+      }
+      function projectUpdateKeyId(value, label = "entry") {
+        const keyId = value?.key_id == null
+          ? ""
+          : String(value.key_id).trim();
+        if (!keyId) throw Error(`${label} is missing key_id.`);
+        return keyId;
+      }
+      function projectUpdateFingerprint(document) {
+        const translations = Array.isArray(document?.translations)
+          ? document.translations
+          : [];
+        const canonical = translations.map((entry, index) => [
+          projectUpdateKeyId(entry, `Latest entry ${index + 1}`),
+          String(entry.key ?? ""),
+          String(entry.namespace ?? ""),
+          readLanguageValue(entry, languageConfig.baseCode, "base"),
+        ]);
+        let hash = 2166136261;
+        const text = JSON.stringify(canonical);
+        for (let index = 0; index < text.length; index += 1) {
+          hash ^= text.charCodeAt(index);
+          hash = Math.imul(hash, 16777619);
+        }
+        return `fnv1a-${(hash >>> 0).toString(16).padStart(8, "0")}-${translations.length}`;
+      }
+      function validateLatestProjectUpdateDocument(data) {
+        if (!data || !Array.isArray(data.translations) || !data.project)
+          throw Error("Choose a complete latest Tolgee JSON with project metadata and translations[].");
+        const activeProjectId = String(tolgee?.project?.id ?? "").trim();
+        const latestProjectId = String(data.project.id ?? "").trim();
+        if (!activeProjectId || latestProjectId !== activeProjectId)
+          throw Error(
+            `Project mismatch: the open workspace is ${activeProjectId || "unknown"}, but the latest JSON is ${latestProjectId || "unknown"}.`,
+          );
+        if (String(data.project.branch ?? "").trim() !== "main")
+          throw Error("The latest Tolgee JSON must come from the exact main branch.");
+        const expectedBase = String(exactLanguageTag("base") || "").trim();
+        const expectedTarget = String(exactLanguageTag("target") || "").trim();
+        const latestBase = String(data.project.base_language_tag || "").trim();
+        const latestTarget = String(data.project.target_language_tag || "").trim();
+        if (latestBase && expectedBase && latestBase !== expectedBase)
+          throw Error(`Base-language mismatch: expected ${expectedBase}, received ${latestBase}.`);
+        if (latestTarget && expectedTarget && latestTarget !== expectedTarget)
+          throw Error(`Target-language mismatch: expected ${expectedTarget}, received ${latestTarget}.`);
+        const seen = new Set();
+        data.translations.forEach((entry, index) => {
+          const keyId = projectUpdateKeyId(entry, `Latest entry ${index + 1}`);
+          if (seen.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the latest Tolgee JSON.`);
+          seen.add(keyId);
+        });
+      }
+      function analyzeProjectUpdate(latestData) {
+        validateLatestProjectUpdateDocument(latestData);
+        const parsedLatest = parseTolgee(clone(latestData)).parsed;
+        const latestByKeyId = new Map();
+        parsedLatest.forEach((row) => {
+          latestByKeyId.set(projectUpdateKeyId(row, "Latest review row"), row);
+        });
+        const existingByKeyId = new Map();
+        rows.forEach((row, index) => {
+          const keyId = projectUpdateKeyId(row, `Existing review row ${index + 1}`);
+          if (existingByKeyId.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the current review workspace.`);
+          existingByKeyId.set(keyId, row);
+        });
+        const added = [];
+        const sourceChanged = [];
+        const renamed = [];
+        const externalTargetChanged = [];
+        parsedLatest.forEach((latestRow, index) => {
+          const keyId = String(latestRow.key_id);
+          const existing = existingByKeyId.get(keyId);
+          if (!existing) {
+            added.push({ keyId, index, latestRow });
+            return;
+          }
+          if (String(existing.chinese ?? "") !== String(latestRow.chinese ?? ""))
+            sourceChanged.push({ keyId, index, latestRow, existing });
+          if (
+            String(existing.key ?? "") !== String(latestRow.key ?? "") ||
+            String(existing.namespace ?? "") !== String(latestRow.namespace ?? "")
+          )
+            renamed.push({ keyId, index, latestRow, existing });
+          if (
+            String(existing._originalEnglish ?? existing.english ?? "") !==
+            String(latestRow.english ?? "")
+          )
+            externalTargetChanged.push({ keyId, index, latestRow, existing });
+        });
+        const deleted = rows
+          .filter((row) => !latestByKeyId.has(String(row.key_id)))
+          .map((row) => ({ keyId: String(row.key_id), existing: row }));
+        const requiresTranslation = [...added, ...sourceChanged].sort(
+          (left, right) => left.index - right.index,
+        );
+        return {
+          parsedLatest,
+          latestByKeyId,
+          existingByKeyId,
+          added,
+          sourceChanged,
+          renamed,
+          externalTargetChanged,
+          deleted,
+          requiresTranslation,
+          fingerprint: projectUpdateFingerprint(latestData),
+        };
+      }
+      function projectUpdateSummaryText(analysis) {
+        const unchanged = Math.max(
+          0,
+          analysis.parsedLatest.length -
+            analysis.added.length -
+            analysis.sourceChanged.length,
+        );
+        const zh = languageConfig.toolLanguage === "zh";
+        return zh
+          ? `最新活动键：${analysis.parsedLatest.length}\n保持现有审核进度：${unchanged}\n新增键：${analysis.added.length}\n源文本已更改：${analysis.sourceChanged.length}\n重命名/移动：${analysis.renamed.length}\n外部目标译文已更改：${analysis.externalTargetChanged.length}\n更新后已删除（保留审核历史）：${analysis.deleted.length}\n需要 ChatGPT 提案：${analysis.requiresTranslation.length}`
+          : `Latest active keys: ${analysis.parsedLatest.length}\nExisting review progress preserved: ${unchanged}\nNew keys: ${analysis.added.length}\nSource text changed: ${analysis.sourceChanged.length}\nRenamed or moved: ${analysis.renamed.length}\nExternal target changes: ${analysis.externalTargetChanged.length}\nDeleted after update (review history preserved): ${analysis.deleted.length}\nEntries requiring ChatGPT proposals: ${analysis.requiresTranslation.length}`;
+      }
+      function buildProjectUpdateTranslationInput(latestData, analysis) {
+        const input = clone(latestData);
+        input.translations = analysis.requiresTranslation.map(
+          ({ index }) => clone(latestData.translations[index]),
+        );
+        input.project_update_manifest = {
+          schema_version: 1,
+          type: "utranslate_project_update_translation_input",
+          created_at: new Date().toISOString(),
+          project_id: String(latestData.project.id),
+          branch: "main",
+          latest_project_fingerprint: analysis.fingerprint,
+          previous_workspace_entries: rows.length,
+          latest_active_entries: analysis.parsedLatest.length,
+          added_key_ids: analysis.added.map((item) => item.keyId),
+          source_changed_key_ids: analysis.sourceChanged.map((item) => item.keyId),
+          deleted_key_ids: analysis.deleted.map((item) => item.keyId),
+          renamed_key_ids: analysis.renamed.map((item) => item.keyId),
+          external_target_changed_key_ids: analysis.externalTargetChanged.map(
+            (item) => item.keyId,
+          ),
+          required_proposal_key_ids: analysis.requiresTranslation.map(
+            (item) => item.keyId,
+          ),
+        };
+        input.export_metadata = {
+          ...(input.export_metadata || {}),
+          total_keys: input.translations.length,
+          project_update_subset: true,
+          latest_full_project_total_keys: analysis.parsedLatest.length,
+        };
+        return input;
+      }
+      function updateRowWithLatestMetadata(row, latestRow, latestEntry, fullIndex) {
+        const sourceHasTags =
+          Object.prototype.hasOwnProperty.call(latestEntry, "tags") ||
+          Object.prototype.hasOwnProperty.call(latestEntry, "keyTags");
+        const updated = {
+          ...row,
+          key: latestRow.key,
+          object_id: latestRow.object_id,
+          key_id: latestRow.key_id,
+          namespace: latestRow.namespace,
+          chinese: latestRow.chinese,
+          translation_state: latestRow.translation_state,
+          translation_state_raw: latestRow.translation_state_raw,
+          context_description: latestRow.context_description,
+          screenshots: clone(latestRow.screenshots || []),
+          originalIndex: fullIndex,
+          _sourceField: latestRow._sourceField,
+          _targetField: latestRow._targetField,
+          _originalIsPlural: latestRow._originalIsPlural,
+          _originalPluralArgName: latestRow._originalPluralArgName,
+          _deletedAfterUpdate: false,
+          deletedAfterUpdateAt: null,
+        };
+        if (sourceHasTags) updated.tags = clone(latestRow.tags || []);
+        else updated.tags = normalizeKeyTags(row.tags);
+        return updated;
+      }
+      async function prepareProjectUpdate(latestData) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the existing review project before preparing an update.");
+        const analysis = analyzeProjectUpdate(latestData);
+        const summary = projectUpdateSummaryText(analysis);
+        $("projectUpdateSummary").textContent = summary;
+        $("projectUpdateSummary").hidden = false;
+        if (!analysis.requiresTranslation.length)
+          throw Error("No new or source-changed entries require ChatGPT translation.");
+        const input = buildProjectUpdateTranslationInput(latestData, analysis);
+        const filename = safeProjectFilename(
+          latestData.project,
+          "project_update_translation_input",
+        );
+        offerJsonExport(filename, JSON.stringify(input, null, 2));
+        notify(
+          `${languageConfig.toolLanguage === "zh" ? "已生成项目更新翻译输入" : "Project-update translation input created"}: ${analysis.requiresTranslation.length} ${languageConfig.toolLanguage === "zh" ? "条" : "entries"}.`,
+          7000,
+        );
+        return analysis;
+      }
+      async function applyProjectUpdate(latestData, proposalWorkspace) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the existing review project before applying an update.");
+        if (cloudClient && cloudUser && cloudWorkspaceId) {
+          const currentCloud = await cloudClient
+            .from("review_workspaces")
+            .select("id,sync_version")
+            .eq("id", cloudWorkspaceId)
+            .maybeSingle();
+          if (currentCloud.error) throw currentCloud.error;
+          if (
+            currentCloud.data &&
+            String(currentCloud.data.sync_version ?? "") !==
+              String(cloudWorkspaceVersion ?? "")
+          )
+            throw Error(
+              "The cloud project changed after it was opened. Reopen it from the dashboard before applying the update so newer reviewer progress is not overwritten.",
+            );
+        }
+        if (proposalWorkspace?.proposal_package_schema_version !== 1)
+          throw Error("Choose the combined proposal workspace returned by the translation prompt.");
+        validateProposalWorkspace(proposalWorkspace);
+        const analysis = analyzeProjectUpdate(latestData);
+        const manifest =
+          proposalWorkspace.originalTolgeeJson?.project_update_manifest ||
+          proposalWorkspace.tolgee?.project_update_manifest;
+        if (
+          manifest?.schema_version !== 1 ||
+          manifest?.type !== "utranslate_project_update_translation_input"
+        )
+          throw Error("The translated proposal workspace is not a project-update file created by this tool.");
+        if (String(manifest.project_id ?? "") !== String(tolgee.project.id))
+          throw Error("The translated update belongs to a different project.");
+        if (manifest.latest_project_fingerprint !== analysis.fingerprint)
+          throw Error("The translated update and latest Tolgee JSON are from different project versions.");
+        const expectedIds = analysis.requiresTranslation.map((item) => item.keyId);
+        const manifestIds = Array.isArray(manifest.required_proposal_key_ids)
+          ? manifest.required_proposal_key_ids.map(String)
+          : [];
+        if (
+          expectedIds.length !== manifestIds.length ||
+          expectedIds.some((keyId, index) => keyId !== manifestIds[index])
+        )
+          throw Error("The translated update does not cover the currently required key set.");
+        const proposalByKeyId = new Map();
+        proposalWorkspace.rows.forEach((row, index) => {
+          const keyId = projectUpdateKeyId(row, `Translated update row ${index + 1}`);
+          if (proposalByKeyId.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the translated update.`);
+          proposalByKeyId.set(keyId, normalizePersistedRow(clone(row)));
+        });
+        if (
+          proposalByKeyId.size !== expectedIds.length ||
+          expectedIds.some((keyId) => !proposalByKeyId.has(keyId))
+        )
+          throw Error("The translated update is incomplete or contains unexpected entries.");
+
+        const summary = projectUpdateSummaryText(analysis);
+        $("projectUpdateSummary").textContent = summary;
+        $("projectUpdateSummary").hidden = false;
+        if (
+          !confirm(
+            `${summary}\n\nApply this update? An automatic pre-update backup will download first.`,
+          )
+        )
+          return null;
+
+        const preUpdateSnapshot = workspaceSnapshot({ backup: true });
+        preUpdateSnapshot.pre_project_update_backup = true;
+        preUpdateSnapshot.pre_project_update_created_at = new Date().toISOString();
+        download(
+          safeProjectFilename(tolgee.project, "pre_update_backup"),
+          JSON.stringify(preUpdateSnapshot, null, 2),
+        );
+
+        const sourceChangedIds = new Set(
+          analysis.sourceChanged.map((item) => item.keyId),
+        );
+        const now = new Date().toISOString();
+        const activeRows = analysis.parsedLatest.map((latestRow, index) => {
+          const keyId = String(latestRow.key_id);
+          const existing = analysis.existingByKeyId.get(keyId);
+          const latestEntry = latestData.translations[index];
+          let nextRow;
+          if (!existing || sourceChangedIds.has(keyId)) {
+            nextRow = proposalByKeyId.get(keyId);
+            if (!nextRow)
+              throw Error(`No translated proposal was supplied for key_id ${keyId}.`);
+            nextRow = clone(nextRow);
+            nextRow._addedByProjectUpdate = !existing;
+            nextRow._sourceChangedByProjectUpdate = !!existing;
+            nextRow.projectUpdatedAt = now;
+          } else {
+            nextRow = clone(existing);
+            const previousOriginalTarget = String(
+              existing._originalEnglish ?? existing.english ?? "",
+            );
+            if (previousOriginalTarget !== String(latestRow.english ?? "")) {
+              nextRow._externalTargetChangedAfterUpdate = true;
+              nextRow.latestExternalTarget = latestRow.english;
+            }
+          }
+          return normalizePersistedRow(
+            updateRowWithLatestMetadata(nextRow, latestRow, latestEntry, index),
+          );
+        });
+        const activeIds = new Set(activeRows.map((row) => String(row.key_id)));
+        const archivedDeletedRows = rows
+          .filter((row) => !activeIds.has(String(row.key_id)))
+          .map((row, index) => ({
+            ...clone(row),
+            _deletedAfterUpdate: true,
+            deletedAfterUpdateAt: row.deletedAfterUpdateAt || now,
+            originalIndex: activeRows.length + index,
+          }));
+
+        originalTolgeeJson = clone(latestData);
+        tolgee = clone(latestData);
+        tolgee.review_config = clone(languageConfig);
+        rows = [...activeRows, ...archivedDeletedRows].map(normalizePersistedRow);
+        proposalCount = activeRows.filter(hasProposal).length;
+        currentView = analysis.requiresTranslation.length ? "pending" : "all";
+        page = 1;
+        pageByView = { [currentView]: 1 };
+        icuRawVisible.clear();
+        syncProject();
+        render();
+        await persist();
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? `项目已更新：${activeRows.length} 个活动键；${archivedDeletedRows.length} 个已删除键保留审核历史。`
+            : `Project updated: ${activeRows.length} active keys; review history preserved for ${archivedDeletedRows.length} deleted keys.`,
+          9000,
+        );
+        return { analysis, activeRows, archivedDeletedRows };
       }
       function openImport() {
         $("modalError").textContent = "";
@@ -7117,7 +7546,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           } catch (_) {}
           closeCloudAuthModal();
           notify("Signed in. Cloud synchronization is active.");
-          if (!tolgee) openCloudProjects(false);
+          if (!tolgee) openCloudProjects(cloudRole === "admin");
         } catch (error) {
           logClientError("Cloud sign-in failed", error);
           $("cloudAuthError").textContent = error.message || "Sign-in failed.";
@@ -7733,7 +8162,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         } catch (error) {
           logClientError("Tolgee push-status update failed", error);
           errorBox.textContent =
-            "Could not update the Tolgee push marker. Run the latest supabase/team-project-dashboard.sql, then try again.";
+            `Could not update the Tolgee push marker: ${error?.message || "unknown database error"}. Run the latest supabase/team-project-dashboard.sql, refresh the dashboard, then try again.`;
         } finally {
           if (button?.isConnected) button.disabled = false;
         }
@@ -8056,9 +8485,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           closeRestoreBackupModal();
         if (
           event.key === "Escape" &&
-          $("sentenceCaseModal").classList.contains("open")
+          $("projectUpdateModal").classList.contains("open")
         )
-          finishSentenceCasePrompt("cancel");
+          closeProjectUpdateModal();
       });
       $("autosaveFileTop").onclick = () => chooseAutosaveFile(false);
       document.querySelectorAll("[data-stat-view]").forEach((el) => {
@@ -8073,6 +8502,115 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       });
       $("backupTop").onclick = exportBackup;
       $("restoreTop").onclick = () => openRestoreBackupModal("workspace");
+      function openProjectUpdateModal() {
+        if (!tolgee || !rows.length) {
+          notify(
+            languageConfig.toolLanguage === "zh"
+              ? "请先从团队项目或管理员面板打开要更新的现有项目。"
+              : "Open the existing project from Team Projects or the Admin dashboard first.",
+            7000,
+          );
+          if (cloudUser) openCloudProjects(cloudRole === "admin");
+          return;
+        }
+        $("projectUpdateLatestFile").value = "";
+        $("projectUpdateProposalFile").value = "";
+        $("projectUpdateError").textContent = "";
+        $("projectUpdateSummary").textContent = "";
+        $("projectUpdateSummary").hidden = true;
+        $("projectUpdateModal").classList.add("open");
+      }
+      function closeProjectUpdateModal() {
+        $("projectUpdateModal").classList.remove("open");
+      }
+      $("setupUpdateProject").onclick = openProjectUpdateModal;
+      $("updateProjectTop").onclick = openProjectUpdateModal;
+      $("closeProjectUpdate").onclick = closeProjectUpdateModal;
+      $("cancelProjectUpdate").onclick = closeProjectUpdateModal;
+      $("projectUpdateModal").addEventListener("click", (event) => {
+        if (event.target.id === "projectUpdateModal") closeProjectUpdateModal();
+      });
+      $("prepareProjectUpdate").onclick = async () => {
+        const latestFile = $("projectUpdateLatestFile").files[0];
+        $("projectUpdateError").textContent = "";
+        if (!latestFile) {
+          $("projectUpdateError").textContent = "Choose the latest full Tolgee JSON first.";
+          return;
+        }
+        $("prepareProjectUpdate").disabled = true;
+        try {
+          await prepareProjectUpdate(await readFile(latestFile));
+        } catch (error) {
+          logClientError("Project-update preparation failed", error);
+          $("projectUpdateError").textContent = error.message || "Could not prepare the project update.";
+        } finally {
+          $("prepareProjectUpdate").disabled = false;
+        }
+      };
+      $("applyProjectUpdate").onclick = async () => {
+        const latestFile = $("projectUpdateLatestFile").files[0];
+        const proposalFile = $("projectUpdateProposalFile").files[0];
+        $("projectUpdateError").textContent = "";
+        if (!latestFile || !proposalFile) {
+          $("projectUpdateError").textContent =
+            "Choose both the latest full Tolgee JSON and the translated update proposal workspace.";
+          return;
+        }
+        $("applyProjectUpdate").disabled = true;
+        try {
+          const result = await applyProjectUpdate(
+            await readFile(latestFile),
+            await readFile(proposalFile),
+          );
+          if (result) closeProjectUpdateModal();
+        } catch (error) {
+          logClientError("Project update failed", error);
+          $("projectUpdateError").textContent = error.message || "Could not apply the project update.";
+        } finally {
+          $("applyProjectUpdate").disabled = false;
+        }
+      };
+      $("refreshKeyTagsTop").onclick = () => {
+        $("keyTagsFile").value = "";
+        $("keyTagsFile").click();
+      };
+      $("keyTagsFile").onchange = async (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+          const data = await readFile(file);
+          await refreshKeyTags(data);
+          $("projectMenu").removeAttribute("open");
+        } catch (error) {
+          logClientError("Key-tag refresh failed", error);
+          notify(
+            `${languageConfig.toolLanguage === "zh" ? "无法刷新键标签：" : "Could not refresh key tags: "}${error.message || "unknown error"}`,
+            9000,
+          );
+        } finally {
+          event.target.value = "";
+        }
+      };
+      $("refreshScreenshotLinksTop").onclick = () => {
+        $("screenshotLinksFile").value = "";
+        $("screenshotLinksFile").click();
+      };
+      $("screenshotLinksFile").onchange = async (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+          await refreshScreenshotLinks(await readFile(file));
+          $("projectMenu").removeAttribute("open");
+        } catch (error) {
+          logClientError("Screenshot-link refresh failed", error);
+          notify(
+            `${languageConfig.toolLanguage === "zh" ? "无法刷新截图链接：" : "Could not refresh screenshot links: "}${error.message || "unknown error"}`,
+            9000,
+          );
+        } finally {
+          event.target.value = "";
+        }
+      };
       $("workspaceHomeLogo").onclick = returnToMainMenu;
       [
         "q",
