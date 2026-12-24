@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="uTranslate" />
     <title>ULearning Translation Review Desk v39</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=20261223-4" />
     <link
       id="themeStylesheet"
       rel="stylesheet"
@@ -17,7 +17,7 @@
     />
   </head>
   <body>
-    <section id="setupWizard" class="setup-screen" aria-labelledby="setupTitle">
+    <section id="setupWizard" class="setup-screen hidden" aria-labelledby="setupTitle">
       <div class="setup-layout">
         <div class="setup-side-controls">
           <!--Theme picker: remove these comment markers to show it again.-->
@@ -73,47 +73,27 @@
         <div class="eyebrow" id="setupEyebrow">FIRST-TIME WORKSPACE SETUP</div>
         <h1 id="setupTitle">Prepare your review workspace</h1>
         <p class="setup-intro" id="setupIntro">
-          Choose the source language, target language, and interface language
-          first. Then import your project files, load screenshots if available,
-          and choose where progress should be saved.
+          The source and target languages are read automatically from the
+          project JSON. Choose the interface language, then open a workspace.
         </p>
         <div class="setup-step" id="setupLanguageStep">
           <div class="step-number">1</div>
           <div class="step-content">
-            <h2 id="setupConfigTitle">Choose languages</h2>
+            <h2 id="setupConfigTitle">Interface language</h2>
             <div class="language-config-grid">
-              <label for="setupBaseLanguage"
-                ><span id="setupBaseLabel">Base / source language</span
-                ><select id="setupBaseLanguage">
-                  <option value="zh" selected>Chinese (中文)</option>
-                  <option value="en">English</option>
-                  <option value="es">Spanish (español)</option>
-                  <option value="pt">Portuguese (português)</option>
-                  <option value="ar">Arabic (العربية)</option>
-                </select></label
-              >
-              <label for="setupTargetLanguage"
-                ><span id="setupTargetLabel">Target / translation language</span
-                ><select id="setupTargetLanguage">
-                  <option value="zh">Chinese (中文)</option>
-                  <option value="en" selected>English</option>
-                  <option value="es">Spanish (español)</option>
-                  <option value="pt">Portuguese (português)</option>
-                  <option value="ar">Arabic (العربية)</option>
-                </select></label
-              >
+              <input type="hidden" id="setupBaseLanguage" value="zh" />
+              <input type="hidden" id="setupTargetLanguage" value="en" />
               <label for="setupToolLanguage"
                 ><span id="setupUiLabel">Tool interface language</span
-                ><select id="setupToolLanguage">
+                ><select id="setupToolLanguage" data-tool-language-selector>
                   <option value="en" selected>English</option>
                   <option value="zh">简体中文</option>
                 </select></label
               >
             </div>
             <p class="setup-hint" id="setupLanguageHint">
-              Choose the languages before importing. These settings label the
-              source and target correctly and determine the target language in
-              the update export. They do not translate content.
+              The imported workspace supplies the exact source and target
+              language tags used by review, cloud sync, and exports.
             </p>
           </div>
         </div>
@@ -250,7 +230,7 @@
           </details>
           <label class="live-language-label" for="liveToolLanguage"
             ><span id="liveLanguageLabelText">Interface</span>
-            <select id="liveToolLanguage" aria-label="Tool interface language">
+            <select id="liveToolLanguage" data-tool-language-selector aria-label="Tool interface language">
               <option value="en">English</option>
               <option value="zh">简体中文</option>
             </select>
@@ -1095,19 +1075,33 @@
       </div>
     </div>
     <div
-      class="modalbg"
+      class="cloud-page open"
       id="cloudAuthModal"
-      role="dialog"
-      aria-modal="true"
+      role="main"
       aria-labelledby="cloudAuthTitle"
     >
-      <div class="modal cloud-auth-modal">
+      <div class="cloud-page-panel cloud-auth-modal">
         <div class="modalhead">
-          <h2 id="cloudAuthTitle">uTranslate cloud account</h2>
-          <button id="closeCloudAuth" aria-label="Close account dialog">✕</button>
+          <div class="cloud-page-heading">
+            <span class="brand-logo" role="img" aria-label="uTranslate"></span>
+            <div><span class="eyebrow">uTranslate</span><h2 id="cloudAuthTitle">Sign in</h2></div>
+          </div>
+          <button id="closeCloudAuth" class="utility" hidden>Back to dashboard</button>
         </div>
         <form id="cloudLoginForm" autocomplete="on">
           <div class="modalbody">
+            <div class="dashboard-preferences" aria-label="Display preferences">
+              <label><span>Theme</span>
+                <select id="cloudAuthTheme" data-theme-selector>
+                  <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
+                </select>
+              </label>
+              <label><span>Interface</span>
+                <select id="cloudAuthLanguage" data-tool-language-selector>
+                  <option value="en">English</option><option value="zh">简体中文</option>
+                </select>
+              </label>
+            </div>
             <div id="cloudSignedOutView">
               <p>Sign in to synchronize review work between your devices.</p>
               <label class="cloud-field"><span>Email</span>
@@ -1134,18 +1128,39 @@
       </div>
     </div>
     <div
-      class="modalbg"
+      class="cloud-page"
       id="cloudProjectsModal"
-      role="dialog"
-      aria-modal="true"
+      role="main"
       aria-labelledby="cloudProjectsTitle"
     >
-      <div class="modal cloud-list-modal">
+      <div class="cloud-page-panel cloud-list-modal">
         <div class="modalhead">
-          <h2 id="cloudProjectsTitle">Team projects</h2>
-          <button id="closeCloudProjects" aria-label="Close cloud projects">✕</button>
+          <div class="cloud-page-heading">
+            <span class="brand-logo" role="img" aria-label="uTranslate"></span>
+            <div><span class="eyebrow">uTranslate</span><h2 id="cloudProjectsTitle">Team projects</h2></div>
+          </div>
+          <div class="cloud-page-actions">
+            <button id="cloudProjectsAddWorkspace" class="primary">Add new project</button>
+            <button id="cloudProjectsLegacyImport">Legacy two-file import</button>
+            <button id="refreshCloudProjects">Refresh</button>
+            <button id="cloudProjectsAccount" class="utility">Account</button>
+          </div>
+          <button id="closeCloudProjects" class="utility" hidden>Back to review</button>
         </div>
         <div class="modalbody">
+          <div class="dashboard-preferences" aria-label="Dashboard preferences">
+            <label><span>Theme</span>
+              <select id="cloudProjectsTheme" data-theme-selector>
+                <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
+              </select>
+            </label>
+            <label><span>Interface</span>
+              <select id="cloudProjectsLanguage" data-tool-language-selector>
+                <option value="en">English</option><option value="zh">简体中文</option>
+              </select>
+            </label>
+            <p>Use <b>Project tools</b> on an assigned project to update it, refresh tags, or refresh screenshot links.</p>
+          </div>
           <p class="cloud-list-intro">See team progress and continue a project assigned to you.</p>
           <div class="cloud-team-toolbar">
             <div class="cloud-admin-summary" id="cloudProjectsSummary"></div>
@@ -1163,25 +1178,43 @@
           <div id="cloudProjectsList" class="cloud-project-list"></div>
           <div id="cloudProjectsError" class="modal-error" role="alert"></div>
         </div>
-        <div class="modalfoot">
-          <button id="refreshCloudProjects">Refresh</button>
-          <button id="closeCloudProjectsBottom">Close</button>
-        </div>
+        <button id="closeCloudProjectsBottom" hidden aria-hidden="true"></button>
       </div>
     </div>
     <div
-      class="modalbg"
+      class="cloud-page"
       id="cloudAdminModal"
-      role="dialog"
-      aria-modal="true"
+      role="main"
       aria-labelledby="cloudAdminTitle"
     >
-      <div class="modal cloud-list-modal cloud-admin-modal">
+      <div class="cloud-page-panel cloud-list-modal cloud-admin-modal">
         <div class="modalhead">
-          <h2 id="cloudAdminTitle">Admin dashboard</h2>
-          <button id="closeCloudAdmin" aria-label="Close admin dashboard">✕</button>
+          <div class="cloud-page-heading">
+            <span class="brand-logo" role="img" aria-label="uTranslate"></span>
+            <div><span class="eyebrow">uTranslate</span><h2 id="cloudAdminTitle">Admin dashboard</h2></div>
+          </div>
+          <div class="cloud-page-actions">
+            <button id="adminUploadProject" class="primary">Add new project</button>
+            <button id="cloudAdminLegacyImport">Legacy two-file import</button>
+            <button id="refreshCloudAdmin">Refresh</button>
+            <button id="cloudAdminAccount" class="utility">Account</button>
+          </div>
+          <button id="closeCloudAdmin" class="utility" hidden>Back to review</button>
         </div>
         <div class="modalbody">
+          <div class="dashboard-preferences" aria-label="Dashboard preferences">
+            <label><span>Theme</span>
+              <select id="cloudAdminTheme" data-theme-selector>
+                <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
+              </select>
+            </label>
+            <label><span>Interface</span>
+              <select id="cloudAdminLanguage" data-tool-language-selector>
+                <option value="en">English</option><option value="zh">简体中文</option>
+              </select>
+            </label>
+            <p>Use <b>Project tools</b> on a project to update it, refresh tags, or refresh screenshot links.</p>
+          </div>
           <div class="cloud-team-toolbar">
             <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
             <label>Target language
@@ -1198,11 +1231,7 @@
           <div id="cloudAdminList" class="cloud-project-list"></div>
           <div id="cloudAdminError" class="modal-error" role="alert"></div>
         </div>
-        <div class="modalfoot">
-          <button id="adminUploadProject">Upload project workspace</button>
-          <button id="refreshCloudAdmin">Refresh</button>
-          <button id="closeCloudAdminBottom">Close</button>
-        </div>
+        <button id="closeCloudAdminBottom" hidden aria-hidden="true"></button>
         <input
           id="cloudReuploadInput"
           type="file"
@@ -1240,6 +1269,6 @@
     <script src="./icu-bundle.js?v=20261221-2"></script>
     <script src="./native-bridge-bundle.js?v=20261221-2"></script>
     <script src="./cloud-sync-bundle.js?v=20261221-2"></script>
-    <script src="./app.js?v=20261221-2"></script>
+    <script src="./app.js?v=20261223-4"></script>
   </body>
 </html>

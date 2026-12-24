@@ -875,6 +875,93 @@
         padding: 17px;
       }
 
+      .cloud-page {
+        display: none;
+        min-height: 100vh;
+        box-sizing: border-box;
+        padding: clamp(18px, 3vw, 42px);
+        background:
+          radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--blue) 16%, transparent), transparent 34%),
+          var(--workspace-bg);
+        color: var(--ink);
+      }
+      .cloud-page.open { display: block; }
+      #cloudAuthModal.open {
+        display: grid;
+        place-items: center;
+      }
+      .cloud-page-panel {
+        width: min(1240px, 100%);
+        margin: 0 auto;
+        overflow: visible;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: color-mix(in srgb, var(--surface, #fff) 94%, var(--workspace-bg));
+        box-shadow: 0 18px 55px #1720331f;
+      }
+      .cloud-page .modalhead {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        padding: 18px 22px;
+        border-radius: 18px 18px 0 0;
+        background: color-mix(in srgb, var(--surface, #fff) 94%, var(--workspace-bg));
+      }
+      .cloud-page .modalbody { padding: 22px; }
+      .cloud-page-heading,
+      .cloud-page-actions {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .cloud-page-actions {
+        justify-content: flex-end;
+        flex-wrap: wrap;
+      }
+      .cloud-page-heading .brand-logo {
+        flex: 0 0 auto;
+        width: 38px;
+        height: 38px;
+      }
+      .cloud-page-heading .eyebrow {
+        display: block;
+        margin-bottom: 2px;
+      }
+      #cloudAuthModal .cloud-page-panel { width: min(480px, 100%); }
+      #cloudAuthModal .modalhead { position: static; }
+      #cloudAuthModal .modalfoot { border-top: 1px solid var(--line); }
+      .dashboard-preferences {
+        display: flex;
+        align-items: end;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 18px;
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--surface, #fff) 84%, var(--workspace-bg));
+      }
+      .dashboard-preferences label {
+        display: grid;
+        gap: 5px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 800;
+      }
+      .dashboard-preferences select {
+        min-width: 155px;
+        padding: 9px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface, #fff);
+        color: var(--ink);
+      }
+      .dashboard-preferences p {
+        flex: 1 1 320px;
+        margin: 0;
+        align-self: center;
+      }
+
       .modalbody p {
         color: var(--muted);
         margin-top: 0;
@@ -3153,7 +3240,7 @@
       @keyframes cloud-pulse { to { opacity: 0.3; } }
       .top-cloud-status { max-width: 180px; }
       .cloud-auth-modal { width: min(460px, calc(100vw - 28px)); }
-      .cloud-list-modal { width: min(900px, calc(100vw - 28px)); }
+      .cloud-list-modal { width: min(1240px, 100%); }
       .cloud-field {
         display: grid;
         gap: 6px;
@@ -3166,7 +3253,7 @@
         padding: 11px 12px;
         border: 1px solid var(--line);
         border-radius: 9px;
-        background: var(--surface);
+        background: var(--surface, #fff);
         color: var(--ink);
         font: inherit;
       }
@@ -3195,8 +3282,8 @@
       .password-visibility:hover,
       .password-visibility:focus-visible,
       .password-visibility.is-visible {
-        background: color-mix(in srgb, var(--accent) 12%, transparent);
-        color: var(--accent);
+        background: color-mix(in srgb, var(--blue) 12%, transparent);
+        color: var(--blue);
       }
       .cloud-project-list {
         display: grid;
@@ -3211,7 +3298,7 @@
         padding: 13px;
         border: 1px solid var(--line);
         border-radius: 12px;
-        background: color-mix(in srgb, var(--surface) 94%, var(--workspace-bg));
+        background: color-mix(in srgb, var(--surface, #fff) 94%, var(--workspace-bg));
       }
       .cloud-project-card h3 { margin: 0 0 4px; font-size: 15px; }
       .cloud-project-title-row {
@@ -3227,7 +3314,7 @@
         padding: 0;
         border: 1px solid var(--line);
         border-radius: 999px;
-        background: color-mix(in srgb, var(--surface) 90%, var(--workspace-bg));
+        background: color-mix(in srgb, var(--surface, #fff) 90%, var(--workspace-bg));
         color: var(--muted);
         font-size: 14px;
         font-weight: 900;
@@ -3247,6 +3334,10 @@
       .cloud-pushed-toggle.is-pushed:hover,
       .cloud-pushed-toggle.is-pushed:focus-visible {
         color: #fff;
+      }
+      .cloud-pushed-toggle.is-readonly {
+        cursor: default;
+        pointer-events: none;
       }
       .cloud-project-meta,
       .cloud-project-progress { color: var(--muted); font-size: 12px; }
@@ -3278,13 +3369,13 @@
         padding: 8px 10px;
         border: 1px solid var(--line);
         border-radius: 8px;
-        background: var(--surface);
+        background: var(--surface, #fff);
         color: var(--ink);
       }
       .cloud-admin-summary span {
         padding: 7px 10px;
         border-radius: 999px;
-        background: color-mix(in srgb, var(--surface) 86%, var(--workspace-bg));
+        background: color-mix(in srgb, var(--surface, #fff) 86%, var(--workspace-bg));
         border: 1px solid var(--line);
         font-size: 12px;
         font-weight: 800;
@@ -3314,6 +3405,31 @@
         gap: 7px;
         min-width: 150px;
       }
+      .cloud-project-tools {
+        position: relative;
+      }
+      .cloud-project-tools summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 8px 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--surface, #fff) 88%, var(--workspace-bg));
+        color: var(--ink);
+        text-align: center;
+        font-weight: 750;
+      }
+      .cloud-project-tools summary::-webkit-details-marker { display: none; }
+      .cloud-project-tools[open] summary {
+        border-color: var(--blue);
+        color: var(--blue);
+      }
+      .cloud-project-tools-menu {
+        display: grid;
+        gap: 6px;
+        margin-top: 7px;
+      }
+      .cloud-project-tools-menu button { width: 100%; }
       .cloud-assignment-list {
         display: grid;
         gap: 8px;

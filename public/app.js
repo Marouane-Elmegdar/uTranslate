@@ -492,8 +492,12 @@
         teamCloudRecords = [],
         adminCloudRecords = [],
         teamReviewerFilterInitialized = false,
+        cloudDashboardIsHome = false,
+        cloudAuthReturnScreen = "dashboard",
         activeAssignmentWorkspace = null,
         activeCloudReuploadRecord = null,
+        pendingCloudTagWorkspaceId = null,
+        pendingCloudScreenshotWorkspaceId = null,
         cloudSyncQueue = Promise.resolve();
       const CLOUD_DEVICE_ID_KEY = "utranslate-cloud-device-id-v1";
       let cloudDeviceId = "";
@@ -725,8 +729,8 @@
         en: {
           setupTitle: "Prepare your review workspace",
           setupIntro:
-            "Choose the source language, target language, and interface language first. Then open one review workspace and choose where progress should be saved. Tolgee screenshot links load automatically.",
-          configTitle: "1. Choose languages",
+            "The source and target languages are read automatically from the project JSON. Choose the interface language, then open a workspace.",
+          configTitle: "1. Interface language",
           baseLabel: "Base / source language",
           targetLabel: "Target / translation language",
           uiLabel: "Tool interface language",
@@ -853,7 +857,7 @@
             "Signed-in workspaces synchronize online. Download backup remains available for manual handoff and recovery. The tool does not connect directly to Tolgee or call an AI service.",
           setupEyebrow: "FIRST-TIME WORKSPACE SETUP",
           languageHint:
-            "Choose the languages before importing. These settings label the source and target correctly and determine the target language in the update export. They do not translate content.",
+            "The imported workspace supplies the exact source and target language tags used by review, cloud sync, and exports.",
           restoreHint:
             "The same button accepts a new proposal workspace, a progress backup, or a final-transfer file reopened for inspection.",
           liveLanguage: "Interface",
@@ -861,8 +865,8 @@
         zh: {
           setupTitle: "准备翻译审核工作区",
           setupIntro:
-            "请先选择源语言、目标语言和工具界面语言，然后打开一个审核工作区并选择进度保存位置。Tolgee 截图链接会自动加载。",
-          configTitle: "1. 选择语言",
+            "源语言和目标语言会自动从项目 JSON 读取。请选择工具界面语言，然后打开工作区。",
+          configTitle: "1. 工具界面语言",
           baseLabel: "基础语言 / 源语言",
           targetLabel: "目标语言 / 待翻译语言",
           uiLabel: "工具界面语言",
@@ -989,7 +993,7 @@
             "登录后的工作区会在线同步。“下载备份”仍可用于手动交接和恢复。本工具不会直接连接 Tolgee，也不会调用 AI 服务。",
           setupEyebrow: "首次工作区设置",
           languageHint:
-            "请在导入前选择语言。这些设置用于正确标记源文本和目标译文，并决定更新导出中的目标语言；不会自动翻译内容。",
+            "导入的工作区会提供审核、云同步和导出所需的准确源语言及目标语言标签。",
           restoreHint:
             "同一按钮可打开新的提案工作区、进度备份，或重新打开最终交接文件进行检查。",
           liveLanguage: "界面语言",
@@ -1068,8 +1072,11 @@
           $("mobileFiltersTitle").textContent = zh ? "搜索和筛选" : "Search & filters";
         if ($("applyMobileFilters"))
           $("applyMobileFilters").textContent = zh ? "显示结果" : "Show results";
-        const liveLanguage = $("liveToolLanguage");
-        if (liveLanguage) liveLanguage.value = languageConfig.toolLanguage;
+        document
+          .querySelectorAll("[data-tool-language-selector]")
+          .forEach(
+            (selector) => (selector.value = languageConfig.toolLanguage),
+          );
         const navMap = {
           needs: "needs",
           pending: "pending",
@@ -1459,6 +1466,23 @@
           typeof importedTargetTag === "string" && importedTargetTag.trim()
             ? importedTargetTag
             : languageConfig.targetTag || languageConfig.targetCode;
+        const languageCodeFromTag = (tag, fallback) => {
+          const code = String(tag || "")
+            .trim()
+            .toLowerCase()
+            .split(/[-_]/)[0];
+          return Object.prototype.hasOwnProperty.call(LANGUAGES, code)
+            ? code
+            : fallback;
+        };
+        languageConfig.baseCode = languageCodeFromTag(
+          languageConfig.baseTag,
+          languageConfig.baseCode,
+        );
+        languageConfig.targetCode = languageCodeFromTag(
+          languageConfig.targetTag,
+          languageConfig.targetCode,
+        );
       }
       function exactLanguageTag(role) {
         return role === "base"
@@ -1760,6 +1784,7 @@
         if (!cloudClient) setCloudStatus("Cloud unavailable", "error");
         else if (!signedIn) setCloudStatus("Cloud offline");
         else if (!tolgee) setCloudStatus("Signed in", "ok");
+        updateDashboardHomeControls();
       }
       async function loadCloudIdentity(user) {
         const previousUserId = cloudUser?.id || null;
@@ -1876,7 +1901,7 @@
           }
         }
         updateCloudControls();
-        if (tolgee && !cloudWorkspaceId)
+        if (tolgee && !cloudWorkspaceId && !cloudDashboardIsHome)
           queueCloudSync(workspaceSnapshot({ backup: true }));
         else if (tolgee && cloudWorkspaceId)
           setCloudStatus("Cloud synchronized", "ok");
@@ -3038,7 +3063,6 @@
           if (currentView === "untranslatable" && !r.unable_to_translate) return false;
           if (currentView === "doubleToCheck" && (r.doubleChecked || hasAttentionState(r))) return false;
           if (currentView === "doubleChecked" && (!r.doubleChecked || hasAttentionState(r))) return false;
-          if ((currentView === "all" || currentView === "doubleAll") && hasAttentionState(r)) return false;
           const searchable = {
             source: r.chinese,
             original: r.english,
@@ -3147,7 +3171,7 @@
         const activeRows = rows.filter(
           (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
         );
-        const all = activeRows.filter((r) => !hasAttentionState(r)).length;
+        const all = activeRows.length;
         const toCheck = activeRows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
         const checked = activeRows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
         const unable = activeRows.filter((r) => r.unable_to_translate).length;
@@ -3221,7 +3245,6 @@
           let s = statusOf(r);
           const decided = ["accepted", "rejected", "edited"].includes(s);
           const attention = hasAttentionState(r);
-          if (currentView === "all" && attention) return false;
           if (
             currentView === "needs" &&
             (attention ||
@@ -3466,9 +3489,7 @@
         $("nUntranslatable").textContent = activeRows.filter(
           (r) => r.unable_to_translate,
         ).length;
-        $("nAll").textContent = activeRows.filter(
-          (r) => !hasAttentionState(r),
-        ).length;
+        $("nAll").textContent = activeRows.length;
         if ($("nDeleted")) $("nDeleted").textContent = deletedRows.length;
         const arr = visibleRows(),
           size = Number($("pageSize").value) || 20,
@@ -3490,11 +3511,11 @@
                 : `${mobileDeckState.identities.length} cards remain in deck ${mobileDeckState.deckNumber} · ${arr.length} entries remain in this section`
             : languageConfig.toolLanguage === "zh"
             ? arr.length
-              ? `显示第 ${start + 1}–${Math.min(start + size, arr.length)} 条，共 ${arr.length} 条匹配字符串（总计 ${rows.length} 条）`
-              : `0 条匹配字符串（总计 ${rows.length} 条）`
+              ? `显示第 ${start + 1}–${Math.min(start + size, arr.length)} 条，共 ${arr.length} 条匹配字符串（总计 ${activeRows.length} 条）`
+              : `0 条匹配字符串（总计 ${activeRows.length} 条）`
             : arr.length
-              ? `Showing ${start + 1}–${Math.min(start + size, arr.length)} of ${arr.length} matching strings (${rows.length} total)`
-              : `0 matching strings (${rows.length} total)`;
+              ? `Showing ${start + 1}–${Math.min(start + size, arr.length)} of ${arr.length} matching strings (${activeRows.length} total)`
+              : `0 matching strings (${activeRows.length} total)`;
         $("shownBottom").textContent = $("shown").textContent;
         $("pageInfo").textContent =
           languageConfig.toolLanguage === "zh"
@@ -7067,8 +7088,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         );
       }
       function finishSetup() {
-        $("setupWizard").classList.add("hidden");
-        $("appShell").classList.remove("hidden");
+        cloudDashboardIsHome = false;
+        updateDashboardHomeControls();
+        showWorkspaceScreen();
         return true;
       }
       function refreshSetup() {
@@ -7145,53 +7167,34 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           "setup-status" +
           (ready ? (window.showDirectoryPicker ? "" : " error") : "");
       }
-      function updateLanguageConfigFromUI() {
-        const next = {
-          baseCode: $("setupBaseLanguage").value,
-          targetCode: $("setupTargetLanguage").value,
-          baseTag: $("setupBaseLanguage").value,
-          targetTag: $("setupTargetLanguage").value,
-          toolLanguage: $("setupToolLanguage").value,
+      async function setToolLanguage(value, announce = true) {
+        languageConfig = {
+          ...languageConfig,
+          toolLanguage: value === "zh" ? "zh" : "en",
         };
-        if (next.baseCode === next.targetCode) {
-          notify(
-            next.toolLanguage === "zh"
-              ? "源语言和目标语言不能相同。"
-              : "The source and target languages must be different.",
-          );
-          $("setupBaseLanguage").value = languageConfig.baseCode;
-          $("setupTargetLanguage").value = languageConfig.targetCode;
-          return;
-        }
-        languageConfig = next;
         if (tolgee) tolgee.review_config = clone(languageConfig);
         applyToolLanguage();
         refreshSetup();
         render();
-        persist();
+        await persist();
+        if (announce)
+          notify(
+            languageConfig.toolLanguage === "zh"
+              ? "界面语言已切换。"
+              : "Interface language changed.",
+          );
       }
-      ["setupBaseLanguage", "setupTargetLanguage", "setupToolLanguage"].forEach(
-        (id) => $(id).addEventListener("change", updateLanguageConfigFromUI),
+      document.querySelectorAll("[data-tool-language-selector]").forEach(
+        (selector) =>
+          selector.addEventListener("change", () =>
+            setToolLanguage(selector.value),
+          ),
       );
       document.querySelectorAll("[data-theme-selector]").forEach((selector) =>
         selector.addEventListener("change", () => {
           applyTheme(selector.value);
         }),
       );
-      $("liveToolLanguage").addEventListener("change", async () => {
-        languageConfig.toolLanguage = $("liveToolLanguage").value;
-        if (tolgee) tolgee.review_config = clone(languageConfig);
-        $("setupToolLanguage").value = languageConfig.toolLanguage;
-        applyToolLanguage();
-        refreshSetup();
-        render();
-        await persist();
-        notify(
-          languageConfig.toolLanguage === "zh"
-            ? "界面语言已切换。"
-            : "Interface language changed.",
-        );
-      });
       function chooseWorkspaceScreenshots() {
         $("setupScreenshotsInput").value = "";
         $("setupScreenshotsInput").click();
@@ -7600,11 +7603,59 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("modalError").textContent = e.message;
         }
       };
+      const CLOUD_PAGE_IDS = [
+        "cloudAuthModal",
+        "cloudProjectsModal",
+        "cloudAdminModal",
+      ];
+      function hideCloudPages() {
+        CLOUD_PAGE_IDS.forEach((id) => $(id).classList.remove("open"));
+      }
+      function showCloudPage(id) {
+        CLOUD_PAGE_IDS.forEach((pageId) =>
+          $(pageId).classList.toggle("open", pageId === id),
+        );
+        $("setupWizard").classList.add("hidden");
+        $("appShell").classList.add("hidden");
+        window.scrollTo({ top: 0, behavior: "auto" });
+      }
+      function showWorkspaceScreen() {
+        hideCloudPages();
+        $("setupWizard").classList.add("hidden");
+        $("appShell").classList.remove("hidden");
+      }
+      function showSetupScreen() {
+        hideCloudPages();
+        $("appShell").classList.add("hidden");
+        $("setupWizard").classList.remove("hidden");
+      }
       function openCloudAuthModal() {
+        if (cloudUser && !$("cloudAuthModal").classList.contains("open")) {
+          cloudAuthReturnScreen = $("cloudProjectsModal").classList.contains("open")
+            ? "projects"
+            : $("cloudAdminModal").classList.contains("open")
+              ? "admin"
+              : !$("appShell").classList.contains("hidden")
+                ? "workspace"
+                : "dashboard";
+        }
         $("cloudAuthError").textContent = "";
         updateCloudControls();
-        $("cloudAuthModal").classList.add("open");
+        showCloudPage("cloudAuthModal");
         if (!cloudUser) setTimeout(() => $("cloudEmail").focus(), 50);
+      }
+      function updateDashboardHomeControls() {
+        ["closeCloudProjects", "closeCloudAdmin"].forEach((id) => {
+          const control = $(id);
+          if (control)
+            control.hidden = cloudDashboardIsHome || !tolgee;
+        });
+        ["closeCloudProjectsBottom", "closeCloudAdminBottom"].forEach(
+          (id) => ($(id).hidden = true),
+        );
+        if ($("closeCloudAuth")) $("closeCloudAuth").hidden = !cloudUser;
+        if ($("cloudAuthTitle"))
+          $("cloudAuthTitle").textContent = cloudUser ? "Account" : "Sign in";
       }
       function setCloudPasswordVisibility(visible) {
         const input = $("cloudPassword");
@@ -7617,11 +7668,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         );
         button.title = visible ? "Hide password" : "Show password";
       }
-      function closeCloudAuthModal() {
-        $("cloudAuthModal").classList.remove("open");
+      async function closeCloudAuthModal() {
+        if (!cloudUser) return;
         $("cloudAuthError").textContent = "";
         setCloudPasswordVisibility(false);
         $("cloudPassword").value = "";
+        if (cloudAuthReturnScreen === "workspace" && tolgee) {
+          showWorkspaceScreen();
+          return;
+        }
+        if (cloudAuthReturnScreen === "projects") {
+          await openCloudProjects(false, cloudDashboardIsHome);
+          return;
+        }
+        if (cloudAuthReturnScreen === "admin" && cloudRole === "admin") {
+          await openCloudProjects(true, cloudDashboardIsHome);
+          return;
+        }
+        await showAuthenticatedHome();
       }
       async function offerBrowserCredentialSave(email, password) {
         if (
@@ -7669,9 +7733,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           try {
             history.replaceState(history.state, "", location.href);
           } catch (_) {}
-          closeCloudAuthModal();
           notify("Signed in. Cloud synchronization is active.");
-          if (!tolgee) openCloudProjects(cloudRole === "admin");
+          await showAuthenticatedHome();
         } catch (error) {
           logClientError("Cloud sign-in failed", error);
           $("cloudAuthError").textContent = error.message || "Sign-in failed.";
@@ -7734,8 +7797,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("cloudAdminModal").classList.remove("open");
         render();
         refreshSetup();
-        $("appShell").classList.add("hidden");
-        $("setupWizard").classList.remove("hidden");
+        showSetupScreen();
       }
       async function flushActiveWorkspaceToCloud() {
         if (!tolgee) return;
@@ -7782,6 +7844,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               "Returned to the main menu. The project remains saved in the cloud dashboard.",
               6000,
             );
+            await showAuthenticatedHome();
             return;
           }
           $("appShell").classList.add("hidden");
@@ -7813,8 +7876,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           const { error } = await cloudClient.auth.signOut();
           if (error) throw error;
           await loadCloudIdentity(null);
-          closeCloudAuthModal();
           await clearActiveWorkspaceFromDevice();
+          cloudDashboardIsHome = true;
+          updateDashboardHomeControls();
+          openCloudAuthModal();
           notify(
             "Signed out. This device returned to the main page; your project remains in Team Projects.",
             6000,
@@ -7912,7 +7977,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           : "";
         const reviewerCount = Math.max(0, Number(record.reviewer_count) || 0);
         const assigned = `<div class="cloud-project-meta">Reviewers: ${esc(record.assigned_reviewers || "None assigned")} (${reviewerCount}/3)</div>`;
-        const openButton = `<button class="${canOpen ? "primary" : "utility"}" ${canOpen ? `data-cloud-open="${esc(record.id)}"` : "disabled"}>${canOpen ? "Continue" : "Assigned to another reviewer"}</button>`;
+        const openButton = canOpen
+          ? `<button class="primary" data-cloud-open="${esc(record.id)}">Continue</button>`
+          : "";
         const assignmentButton = adminControls
           ? `<button class="utility" data-cloud-assign="${esc(record.id)}">Manage reviewers</button>`
           : "";
@@ -7922,9 +7989,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const packageButton = adminControls && ready
           ? `<button class="utility" data-cloud-package="${esc(record.id)}">Generate final package</button>`
           : "";
+        const projectTools = canOpen
+          ? `<details class="cloud-project-tools"><summary>Project tools</summary><div class="cloud-project-tools-menu"><button class="utility" data-cloud-update="${esc(record.id)}">Update project</button><button class="utility" data-cloud-tags="${esc(record.id)}">Add / refresh tags</button><button class="utility" data-cloud-screenshots="${esc(record.id)}">Add / refresh screenshots</button></div></details>`
+          : "";
         const pushedButton = adminControls
           ? `<button type="button" class="cloud-pushed-toggle${record.pushed_to_tolgee ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${record.pushed_to_tolgee ? "true" : "false"}" title="${record.pushed_to_tolgee ? "Marked as pushed to Tolgee. Click to clear." : "Mark as pushed to Tolgee"}" aria-label="${record.pushed_to_tolgee ? "Clear pushed-to-Tolgee status" : "Mark as pushed to Tolgee"}">✓</button>`
-          : "";
+          : record.pushed_to_tolgee === true
+            ? '<span class="cloud-pushed-toggle is-pushed is-readonly" title="Pushed to Tolgee" aria-label="Pushed to Tolgee">✓</span>'
+            : "";
         return `<article class="cloud-project-card">
           <div>
             <div class="cloud-project-title-row"><h3>${esc(record.project_name || `Project ${record.project_id}`)}</h3>${pushedButton}</div>
@@ -7935,7 +8007,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             <div class="cloud-progress-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent}%;background:${progressColor}"></span></div>
             <div class="cloud-project-meta">Updated ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${ready ? "Ready for export" : "Not ready for export"}</span></div>
           </div>
-          <div class="cloud-project-actions">${openButton}${packageButton}${reuploadButton}${assignmentButton}</div>
+          <div class="cloud-project-actions">${openButton}${packageButton}${projectTools}${reuploadButton}${assignmentButton}</div>
         </article>`;
       }
       function renderTeamCloudProjects() {
@@ -8292,7 +8364,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           if (button?.isConnected) button.disabled = false;
         }
       }
-      async function openCloudProjects(adminView = false) {
+      async function showAuthenticatedHome() {
+        if (!cloudUser) {
+          cloudDashboardIsHome = true;
+          updateDashboardHomeControls();
+          openCloudAuthModal();
+          return;
+        }
+        cloudDashboardIsHome = true;
+        cloudAuthReturnScreen = "dashboard";
+        await openCloudProjects(cloudRole === "admin", true);
+      }
+      async function openCloudProjects(adminView = false, asHome = false) {
         if (!cloudUser) {
           openCloudAuthModal();
           return;
@@ -8301,19 +8384,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           notify("This account is not an administrator.");
           return;
         }
-        const modal = adminView ? $("cloudAdminModal") : $("cloudProjectsModal");
-        modal.classList.add("open");
+        cloudDashboardIsHome = asHome;
+        updateDashboardHomeControls();
+        showCloudPage(adminView ? "cloudAdminModal" : "cloudProjectsModal");
         await loadCloudProjects(adminView);
       }
-      async function openCloudWorkspace(id) {
-        if (!cloudClient || !cloudUser || !id) return;
+      async function openCloudWorkspace(
+        id,
+        { stayOnDashboard = false } = {},
+      ) {
+        if (!cloudClient || !cloudUser || !id) return false;
         if (
           tolgee &&
+          cloudWorkspaceId !== id &&
           !confirm(
             "Open this cloud workspace on this device? The current local workspace will be replaced, but its existing cloud copy and downloaded backups will remain available.",
           )
         )
-          return;
+          return false;
         setCloudStatus("Opening cloud project…", "syncing");
         try {
           const result = await cloudClient
@@ -8340,12 +8428,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           cloudWorkspaceOwnerId = record.user_id;
           cloudBlockedWorkspaceKey = null;
           rememberCurrentCloudLink();
-          finishSetup(true);
+          if (!stayOnDashboard) finishSetup(true);
           render();
           await persist();
           cloudHydrating = false;
-          $("cloudProjectsModal").classList.remove("open");
-          $("cloudAdminModal").classList.remove("open");
+          if (stayOnDashboard)
+            showCloudPage(
+              cloudRole === "admin"
+                ? "cloudAdminModal"
+                : "cloudProjectsModal",
+            );
+          else hideCloudPages();
           setCloudStatus(`Synced ${formatCloudDate(record.updated_at)}`, "ok");
           notify(
             cloudRole === "admin" && record.user_id !== cloudUser.id
@@ -8353,11 +8446,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               : "Cloud workspace opened. Future decisions will sync automatically.",
             7000,
           );
+          return true;
         } catch (error) {
           cloudHydrating = false;
           logClientError("Cloud workspace opening failed", error);
           setCloudStatus("Cloud open failed", "error");
           notify(`Could not open cloud workspace: ${error.message}`, 9000);
+          return false;
         }
       }
       async function openCloudAssignments(workspaceId) {
@@ -8487,15 +8582,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       });
       $("cloudLogout").onclick = signOutOfCloud;
       $("closeCloudAuth").onclick = closeCloudAuthModal;
+      [$("cloudProjectsAccount"), $("cloudAdminAccount")].forEach(
+        (button) => (button.onclick = openCloudAuthModal),
+      );
       $("toggleCloudPassword").onclick = () => {
         setCloudPasswordVisibility($("cloudPassword").type === "password");
         $("cloudPassword").focus({ preventScroll: true });
       };
       ["closeCloudProjects", "closeCloudProjectsBottom"].forEach(
-        (id) => ($(id).onclick = () => $("cloudProjectsModal").classList.remove("open")),
+        (id) =>
+          ($(id).onclick = () => {
+            if (!cloudDashboardIsHome && tolgee) showWorkspaceScreen();
+          }),
       );
       ["closeCloudAdmin", "closeCloudAdminBottom"].forEach(
-        (id) => ($(id).onclick = () => $("cloudAdminModal").classList.remove("open")),
+        (id) =>
+          ($(id).onclick = () => {
+            if (!cloudDashboardIsHome && tolgee) showWorkspaceScreen();
+          }),
       );
       $("refreshCloudProjects").onclick = () => loadCloudProjects(false);
       $("cloudTargetFilter").onchange = renderTeamCloudProjects;
@@ -8510,6 +8614,28 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         list.addEventListener("click", (event) => {
           const button = event.target.closest("[data-cloud-open]");
           if (button) openCloudWorkspace(button.dataset.cloudOpen);
+          const updateButton = event.target.closest("[data-cloud-update]");
+          if (updateButton)
+            openCloudWorkspace(updateButton.dataset.cloudUpdate, {
+              stayOnDashboard: true,
+            }).then((opened) => {
+              if (opened) openProjectUpdateModal();
+            });
+          const tagsButton = event.target.closest("[data-cloud-tags]");
+          if (tagsButton) {
+            pendingCloudTagWorkspaceId = tagsButton.dataset.cloudTags;
+            $("keyTagsFile").value = "";
+            $("keyTagsFile").click();
+          }
+          const screenshotsButton = event.target.closest(
+            "[data-cloud-screenshots]",
+          );
+          if (screenshotsButton) {
+            pendingCloudScreenshotWorkspaceId =
+              screenshotsButton.dataset.cloudScreenshots;
+            $("screenshotLinksFile").value = "";
+            $("screenshotLinksFile").click();
+          }
           const assignButton = event.target.closest("[data-cloud-assign]");
           if (assignButton) openCloudAssignments(assignButton.dataset.cloudAssign);
           const packageButton = event.target.closest("[data-cloud-package]");
@@ -8549,24 +8675,35 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             activeAssignmentWorkspace = null;
           }),
       );
-      $("adminUploadProject").onclick = () => {
+      function confirmDashboardWorkspaceReplacement(actionLabel) {
         if (
           tolgee &&
-          !confirm("Upload another project workspace? The current local workspace will be replaced after you select its JSON.")
+          !confirm(
+            `${actionLabel}? The currently loaded workspace on this device will be replaced after you select the project files. Its synchronized cloud copy and downloaded backups will remain available.`,
+          )
         )
+          return false;
+        return true;
+      }
+      function addDashboardWorkspace() {
+        if (!confirmDashboardWorkspaceReplacement("Add another project"))
           return;
-        $("cloudAdminModal").classList.remove("open");
         openRestoreBackupModal("setup");
-      };
-      [
-        $("cloudAuthModal"),
-        $("cloudProjectsModal"),
-        $("cloudAdminModal"),
-        $("cloudAssignmentsModal"),
-      ].forEach(
+      }
+      function openDashboardLegacyImport() {
+        if (!confirmDashboardWorkspaceReplacement("Start a legacy two-file import"))
+          return;
+        openImport();
+      }
+      $("adminUploadProject").onclick = addDashboardWorkspace;
+      $("cloudProjectsAddWorkspace").onclick = addDashboardWorkspace;
+      $("cloudProjectsLegacyImport").onclick = openDashboardLegacyImport;
+      $("cloudAdminLegacyImport").onclick = openDashboardLegacyImport;
+      [$("cloudAssignmentsModal")].forEach(
         (modal) =>
           modal.addEventListener("click", (event) => {
-            if (event.target === modal) modal.classList.remove("open");
+            if (event.target !== modal) return;
+            modal.classList.remove("open");
           }),
       );
       window.addEventListener("offline", () => {
@@ -8696,16 +8833,29 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
       };
       $("refreshKeyTagsTop").onclick = () => {
+        pendingCloudTagWorkspaceId = null;
         $("keyTagsFile").value = "";
         $("keyTagsFile").click();
       };
       $("keyTagsFile").onchange = async (event) => {
         const file = event.target.files?.[0];
+        const workspaceId = pendingCloudTagWorkspaceId;
+        pendingCloudTagWorkspaceId = null;
         if (!file) return;
         try {
+          if (
+            workspaceId &&
+            !(await openCloudWorkspace(workspaceId, {
+              stayOnDashboard: true,
+            }))
+          )
+            return;
           const data = await readFile(file);
           await refreshKeyTags(data);
+          if (workspaceId) await flushActiveWorkspaceToCloud();
           $("projectMenu").removeAttribute("open");
+          if (workspaceId)
+            await loadCloudProjects(cloudRole === "admin");
         } catch (error) {
           logClientError("Key-tag refresh failed", error);
           notify(
@@ -8717,15 +8867,28 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
       };
       $("refreshScreenshotLinksTop").onclick = () => {
+        pendingCloudScreenshotWorkspaceId = null;
         $("screenshotLinksFile").value = "";
         $("screenshotLinksFile").click();
       };
       $("screenshotLinksFile").onchange = async (event) => {
         const file = event.target.files?.[0];
+        const workspaceId = pendingCloudScreenshotWorkspaceId;
+        pendingCloudScreenshotWorkspaceId = null;
         if (!file) return;
         try {
+          if (
+            workspaceId &&
+            !(await openCloudWorkspace(workspaceId, {
+              stayOnDashboard: true,
+            }))
+          )
+            return;
           await refreshScreenshotLinks(await readFile(file));
+          if (workspaceId) await flushActiveWorkspaceToCloud();
           $("projectMenu").removeAttribute("open");
+          if (workspaceId)
+            await loadCloudProjects(cloudRole === "admin");
         } catch (error) {
           logClientError("Screenshot-link refresh failed", error);
           notify(
@@ -8938,6 +9101,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         window.scrollTo({ top: 0, behavior: "smooth" });
       };
       (async () => {
+        cloudDashboardIsHome = true;
+        updateDashboardHomeControls();
+        openCloudAuthModal();
         db = await openDB();
         if (db) {
           try {
@@ -8989,8 +9155,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             .forEach((b) =>
               b.classList.toggle("active", b.dataset.view === currentView),
             );
-          finishSetup(true);
-          notify("Previous local workspace restored.");
+          $("setupWizard").classList.remove("hidden");
+          $("appShell").classList.add("hidden");
         } else {
           applyToolLanguage();
           refreshSetup();
@@ -8999,6 +9165,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
         render();
         await initializeCloud();
+        if (cloudUser) await showAuthenticatedHome();
+        else openCloudAuthModal();
       })();
 
       if (

@@ -139,6 +139,8 @@ grant select, insert, delete on table public.review_workspace_members to authent
 
 drop policy if exists "Users and admins can view workspaces"
   on public.review_workspaces;
+drop policy if exists "Owners members and admins can view workspaces"
+  on public.review_workspaces;
 create policy "Owners members and admins can view workspaces"
 on public.review_workspaces for select to authenticated
 using (
@@ -148,6 +150,8 @@ using (
 );
 
 drop policy if exists "Users and admins can update workspaces"
+  on public.review_workspaces;
+drop policy if exists "Owners members and admins can update workspaces"
   on public.review_workspaces;
 create policy "Owners members and admins can update workspaces"
 on public.review_workspaces for update to authenticated
@@ -162,7 +166,10 @@ with check (
   or public.is_admin()
 );
 
-create or replace function public.list_team_workspace_summaries()
+-- The return shape now includes the read-only Tolgee push marker. PostgreSQL
+-- requires the previous function to be dropped before changing OUT columns.
+drop function if exists public.list_team_workspace_summaries();
+create function public.list_team_workspace_summaries()
 returns table (
   id uuid,
   user_id uuid,
@@ -184,6 +191,7 @@ returns table (
   unchecked_unchanged_entries integer,
   completion_percent numeric,
   ready_for_export boolean,
+  pushed_to_tolgee boolean,
   sync_version bigint,
   updated_at timestamptz
 )
@@ -200,8 +208,7 @@ as $$
     coalesce(member_list.member_count, 0),
     w.user_id = (select auth.uid()),
     (
-      w.user_id = (select auth.uid())
-      or public.is_workspace_member(w.id)
+      public.is_workspace_member(w.id)
       or public.is_admin()
     ),
     w.workspace_key,
@@ -217,10 +224,13 @@ as $$
     w.unchecked_unchanged_entries,
     w.completion_percent,
     w.ready_for_export,
+    coalesce(admin_status.pushed_to_tolgee, false),
     w.sync_version,
     w.updated_at
   from public.review_workspaces w
   left join public.profiles owner_profile on owner_profile.id = w.user_id
+  left join public.review_workspace_admin_status admin_status
+    on admin_status.workspace_id = w.id
   left join lateral (
     select
       string_agg(
