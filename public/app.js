@@ -496,8 +496,7 @@
         cloudAuthReturnScreen = "dashboard",
         activeAssignmentWorkspace = null,
         activeCloudReuploadRecord = null,
-        pendingCloudTagWorkspaceId = null,
-        pendingCloudScreenshotWorkspaceId = null,
+        pendingCloudMetadataWorkspaceId = null,
         cloudSyncQueue = Promise.resolve();
       const CLOUD_DEVICE_ID_KEY = "utranslate-cloud-device-id-v1";
       let cloudDeviceId = "";
@@ -771,6 +770,8 @@
           restoreTop: "Restore backup",
           refreshKeyTags: "Refresh key tags",
           refreshScreenshotLinks: "Refresh screenshot links",
+          refreshContext: "Refresh context descriptions",
+          refreshProjectMetadata: "Refresh project metadata",
           tagFilter: "Filter by tag",
           updateProject: "Update existing project",
           deletedAfterUpdate: "Deleted after update",
@@ -861,6 +862,66 @@
           restoreHint:
             "The same button accepts a new proposal workspace, a progress backup, or a final-transfer file reopened for inspection.",
           liveLanguage: "Interface",
+          theme: "Theme",
+          signIn: "Sign in",
+          account: "Account",
+          backToDashboard: "Back to dashboard",
+          cloudAuthIntro: "Sign in to synchronize review work between your devices.",
+          email: "Email",
+          password: "Password",
+          signedInAs: "Signed in as",
+          role: "Role:",
+          reviewerRole: "reviewer",
+          adminRole: "administrator",
+          signOut: "Sign out",
+          teamProjects: "Team projects",
+          adminDashboard: "Admin dashboard",
+          addNewProject: "Add new project",
+          legacyTwoFileImport: "Legacy two-file import",
+          refresh: "Refresh",
+          backToReview: "Back to review",
+          teamProjectsHelp:
+            "Use Project tools on an assigned project to update it or refresh its tags, screenshot links, and context together.",
+          adminProjectsHelp:
+            "Use Project tools on a project to update it or refresh its tags, screenshot links, and context together.",
+          teamProjectsIntro:
+            "See team progress and continue a project assigned to you.",
+          targetLanguage: "Target language",
+          reviewer: "Reviewer",
+          allTargetLanguages: "All target languages",
+          allReviewers: "All reviewers",
+          continueProject: "Continue",
+          manageReviewers: "Manage reviewers",
+          reupload: "Re-upload",
+          projectTools: "Project tools",
+          updateProjectShort: "Update project",
+          uploadedBy: "Uploaded by",
+          reviewersLabel: "Reviewers",
+          noneAssigned: "None assigned",
+          projectLabel: "Project",
+          doubleCheckLabel: "Double check",
+          reviewLabel: "Review",
+          completeLabel: "complete",
+          completedLabel: "completed",
+          pendingLabel: "pending",
+          unableLabel: "unable",
+          uncheckedUnchangedLabel: "unchecked unchanged",
+          updatedLabel: "Updated",
+          readyForExport: "Ready for export",
+          notReadyForExport: "Not ready for export",
+          pushedToTolgee: "Pushed to Tolgee",
+          markPushedToTolgee: "Mark as pushed to Tolgee",
+          clearPushedToTolgee: "Clear pushed-to-Tolgee status",
+          loadingCloudProjects: "Loading cloud projects…",
+          noMatchingProjects: "No matching synchronized projects.",
+          projectsLabel: "projects",
+          reviewersSummary: "reviewers",
+          readySummary: "ready for export",
+          overallProgress: "overall review progress",
+          you: "You",
+          anotherReviewer: "Another reviewer",
+          signInFirst: "Sign in first.",
+          couldNotLoadCloudProjects: "Could not load cloud projects.",
         },
         zh: {
           setupTitle: "准备翻译审核工作区",
@@ -907,6 +968,8 @@
           restoreTop: "恢复备份",
           refreshKeyTags: "刷新键标签",
           refreshScreenshotLinks: "刷新截图链接",
+          refreshContext: "刷新上下文说明",
+          refreshProjectMetadata: "刷新项目元数据",
           tagFilter: "按标签筛选",
           updateProject: "更新现有项目",
           deletedAfterUpdate: "更新后已删除",
@@ -997,6 +1060,65 @@
           restoreHint:
             "同一按钮可打开新的提案工作区、进度备份，或重新打开最终交接文件进行检查。",
           liveLanguage: "界面语言",
+          theme: "主题",
+          signIn: "登录",
+          account: "账户",
+          backToDashboard: "返回项目主页",
+          cloudAuthIntro: "登录后可在不同设备之间同步翻译审核工作。",
+          email: "电子邮箱",
+          password: "密码",
+          signedInAs: "当前登录账户：",
+          role: "角色：",
+          reviewerRole: "审核员",
+          adminRole: "管理员",
+          signOut: "退出登录",
+          teamProjects: "团队项目",
+          adminDashboard: "管理员主页",
+          addNewProject: "添加新项目",
+          legacyTwoFileImport: "旧版双文件导入",
+          refresh: "刷新",
+          backToReview: "返回审核",
+          teamProjectsHelp:
+            "在分配给你的项目中使用“项目工具”，可更新项目，或同时刷新标签、截图链接和上下文。",
+          adminProjectsHelp:
+            "在项目中使用“项目工具”，可更新项目，或同时刷新标签、截图链接和上下文。",
+          teamProjectsIntro: "查看团队进度，并继续处理分配给你的项目。",
+          targetLanguage: "目标语言",
+          reviewer: "审核员",
+          allTargetLanguages: "全部目标语言",
+          allReviewers: "全部审核员",
+          continueProject: "继续",
+          manageReviewers: "管理审核员",
+          reupload: "重新上传",
+          projectTools: "项目工具",
+          updateProjectShort: "更新项目",
+          uploadedBy: "上传者",
+          reviewersLabel: "审核员",
+          noneAssigned: "未分配",
+          projectLabel: "项目",
+          doubleCheckLabel: "双重复核",
+          reviewLabel: "审核",
+          completeLabel: "已完成",
+          completedLabel: "已处理",
+          pendingLabel: "待审核",
+          unableLabel: "无法翻译",
+          uncheckedUnchangedLabel: "未检查的未更改提案",
+          updatedLabel: "更新时间",
+          readyForExport: "可导出",
+          notReadyForExport: "尚不可导出",
+          pushedToTolgee: "已推送至 Tolgee",
+          markPushedToTolgee: "标记为已推送至 Tolgee",
+          clearPushedToTolgee: "清除已推送至 Tolgee 标记",
+          loadingCloudProjects: "正在加载云端项目…",
+          noMatchingProjects: "没有符合筛选条件的同步项目。",
+          projectsLabel: "个项目",
+          reviewersSummary: "名审核员",
+          readySummary: "个可导出",
+          overallProgress: "总体审核进度",
+          you: "你",
+          anotherReviewer: "其他审核员",
+          signInFirst: "请先登录。",
+          couldNotLoadCloudProjects: "无法加载云端项目。",
         },
       };
       function tr(key) {
@@ -1055,11 +1177,46 @@
         text("autosaveFileTop", "chooseToolFolder");
         text("backupTop", "backup");
         text("restoreTop", "restoreTop");
-        text("refreshKeyTagsTop", "refreshKeyTags");
-        text("refreshScreenshotLinksTop", "refreshScreenshotLinks");
+        text("refreshProjectMetadataTop", "refreshProjectMetadata");
         text("updateProjectTop", "updateProject");
         text("setupUpdateProject", "updateProject");
         text("liveLanguageLabelText", "liveLanguage");
+        text("cloudAuthThemeLabel", "theme");
+        text("cloudAuthInterfaceLabel", "liveLanguage");
+        text("cloudAuthIntro", "cloudAuthIntro");
+        text("cloudEmailLabel", "email");
+        text("cloudPasswordLabel", "password");
+        text("cloudSignedInLabel", "signedInAs");
+        text("cloudRoleLabel", "role");
+        text("cloudLogout", "signOut");
+        text("cloudLogin", "signIn");
+        text("closeCloudAuth", "backToDashboard");
+        text("cloudProjectsTitle", "teamProjects");
+        text("cloudProjectsAddWorkspace", "addNewProject");
+        text("cloudProjectsLegacyImport", "legacyTwoFileImport");
+        text("refreshCloudProjects", "refresh");
+        text("cloudProjectsAccount", "account");
+        text("closeCloudProjects", "backToReview");
+        text("cloudProjectsThemeLabel", "theme");
+        text("cloudProjectsInterfaceLabel", "liveLanguage");
+        text("cloudProjectsHelp", "teamProjectsHelp");
+        text("cloudProjectsIntro", "teamProjectsIntro");
+        text("cloudProjectsTargetLabel", "targetLanguage");
+        text("cloudProjectsReviewerLabel", "reviewer");
+        text("cloudAdminTitle", "adminDashboard");
+        text("adminUploadProject", "addNewProject");
+        text("cloudAdminLegacyImport", "legacyTwoFileImport");
+        text("refreshCloudAdmin", "refresh");
+        text("cloudAdminAccount", "account");
+        text("closeCloudAdmin", "backToReview");
+        text("cloudAdminThemeLabel", "theme");
+        text("cloudAdminInterfaceLabel", "liveLanguage");
+        text("cloudAdminHelp", "adminProjectsHelp");
+        text("cloudAdminTargetLabel", "targetLanguage");
+        text("cloudAdminReviewerLabel", "reviewer");
+        if ($("cloudAccountRole"))
+          $("cloudAccountRole").textContent =
+            cloudRole === "admin" ? tr("adminRole") : tr("reviewerRole");
         const projectMenuLabel = $("projectMenuLabel");
         if (projectMenuLabel)
           projectMenuLabel.textContent = zh ? "项目" : "Project";
@@ -1077,6 +1234,40 @@
           .forEach(
             (selector) => (selector.value = languageConfig.toolLanguage),
           );
+        document.querySelectorAll("[data-theme-selector]").forEach((selector) => {
+          const labels = zh
+            ? {
+                original: "原始主题",
+                "palette-1": "铜绿",
+                "palette-2": "淡紫",
+                "palette-3": "橙色 / 蓝色",
+                "palette-4": "树莓红 / 森林绿",
+                "palette-5": "暮色 / 青绿色",
+                "palette-6": "海洋蓝 / 莓红",
+                "palette-7": "Qwen 紫色",
+              }
+            : {
+                original: "Original",
+                "palette-1": "Verdigris",
+                "palette-2": "Lavender",
+                "palette-3": "Orange / Blue",
+                "palette-4": "Raspberry / Forest",
+                "palette-5": "Twilight / Teal",
+                "palette-6": "Ocean / Berry",
+                "palette-7": "Qwen Violet",
+              };
+          [...selector.options].forEach((option) => {
+            if (labels[option.value]) option.textContent = labels[option.value];
+          });
+        });
+        ["cloudTargetFilter", "cloudAdminTargetFilter"].forEach((id) => {
+          if ($(id)?.options[0])
+            $(id).options[0].textContent = tr("allTargetLanguages");
+        });
+        ["cloudReviewerFilter", "cloudAdminReviewerFilter"].forEach((id) => {
+          if ($(id)?.options[0])
+            $(id).options[0].textContent = tr("allReviewers");
+        });
         const navMap = {
           needs: "needs",
           pending: "pending",
@@ -1361,6 +1552,25 @@
           const label = zh ? "下一张截图" : "Next screenshot";
           nextScreenshot.title = label;
           nextScreenshot.setAttribute("aria-label", label);
+        }
+        updateDashboardHomeControls();
+        if (teamCloudRecords.length) {
+          populateCloudFilter(
+            "cloudTargetFilter",
+            "cloudReviewerFilter",
+            teamCloudRecords,
+            { preserveEmptyReviewer: true },
+          );
+          renderTeamCloudProjects();
+        }
+        if (adminCloudRecords.length) {
+          populateCloudFilter(
+            "cloudAdminTargetFilter",
+            "cloudAdminReviewerFilter",
+            adminCloudRecords,
+            { preserveEmptyReviewer: true },
+          );
+          renderAdminCloudProjects();
         }
       }
       function setTrailingText(el, value) {
@@ -1779,7 +1989,8 @@
         $("cloudLogout").hidden = !signedIn;
         if (signedIn) {
           $("cloudAccountEmail").textContent = cloudUser.email || "—";
-          $("cloudAccountRole").textContent = cloudRole;
+          $("cloudAccountRole").textContent =
+            cloudRole === "admin" ? tr("adminRole") : tr("reviewerRole");
         }
         if (!cloudClient) setCloudStatus("Cloud unavailable", "error");
         else if (!signedIn) setCloudStatus("Cloud offline");
@@ -6540,6 +6751,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           ? document.translations
           : [];
       }
+      function metadataUpdateRecords(data) {
+        if (
+          data?.type === "tolgee_project_metadata" &&
+          data?.schema_version === 1 &&
+          Array.isArray(data.keys)
+        )
+          return data.keys;
+        if (Array.isArray(data?.translations)) return data.translations;
+        if (data?.type === "tolgee_key_tags" && Array.isArray(data?.keys))
+          return data.keys;
+        return null;
+      }
       function mergeTagsIntoDocument(document, tagsByKeyId) {
         let matched = 0;
         tagMetadataTranslations(document).forEach((entry) => {
@@ -6575,11 +6798,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         });
         return matched;
       }
+      function mergeContextIntoDocument(document, contextByKeyId) {
+        let matched = 0;
+        tagMetadataTranslations(document).forEach((entry) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId || !contextByKeyId.has(keyId)) return;
+          entry.context_description = contextByKeyId.get(keyId);
+          matched += 1;
+        });
+        return matched;
+      }
       async function refreshKeyTags(data) {
         if (!tolgee || !rows.length)
           throw Error("Open the review project before refreshing its tags.");
-        if (!data || data.type !== "tolgee_key_tags" || data.schema_version !== 1)
-          throw Error("This is not a supported Tolgee key-tags JSON file.");
+        const metadataRecords = metadataUpdateRecords(data);
+        if (!data?.project || !metadataRecords)
+          throw Error("This is not a supported Tolgee metadata JSON file.");
         const activeProjectId = String(tolgee.project?.id ?? "").trim();
         const metadataProjectId = String(data.project?.id ?? "").trim();
         if (!activeProjectId || metadataProjectId !== activeProjectId)
@@ -6590,12 +6826,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           throw Error("The tag file must come from the exact main branch.");
         if (String(tolgee.project?.branch ?? "").trim() !== "main")
           throw Error("The open review workspace is not on the main branch.");
-        if (!Array.isArray(data.keys))
-          throw Error("The tag file is missing its keys array.");
-
         const tagsByKeyId = new Map();
         const metadataByKeyId = new Map();
-        data.keys.forEach((entry, index) => {
+        metadataRecords.forEach((entry, index) => {
           const keyId = entry?.key_id == null
             ? ""
             : String(entry.key_id).trim();
@@ -6651,8 +6884,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       async function refreshScreenshotLinks(data) {
         if (!tolgee || !rows.length)
           throw Error("Open the review project before refreshing screenshot links.");
-        if (!data?.project || !Array.isArray(data.translations))
-          throw Error("Choose a complete Tolgee JSON containing translations[].");
+        const metadataRecords = metadataUpdateRecords(data);
+        if (!data?.project || !metadataRecords)
+          throw Error("Choose a supported Tolgee metadata or complete import JSON.");
         const activeProjectId = String(tolgee.project?.id ?? "").trim();
         const sourceProjectId = String(data.project.id ?? "").trim();
         if (!activeProjectId || sourceProjectId !== activeProjectId)
@@ -6662,7 +6896,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (String(data.project.branch ?? "").trim() !== "main")
           throw Error("The screenshot-link source must come from the exact main branch.");
         const screenshotsByKeyId = new Map();
-        data.translations.forEach((entry, index) => {
+        metadataRecords.forEach((entry, index) => {
           const keyId = entry?.key_id == null
             ? ""
             : String(entry.key_id).trim();
@@ -6712,6 +6946,110 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           unmatchedSourceRecords,
           activeRowsAbsentFromSource,
         };
+      }
+      async function refreshContextDescriptions(data) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the review project before refreshing context descriptions.");
+        const metadataRecords = metadataUpdateRecords(data);
+        if (!data?.project || !metadataRecords)
+          throw Error("Choose a supported Tolgee metadata or complete import JSON.");
+        const activeProjectId = String(tolgee.project?.id ?? "").trim();
+        const sourceProjectId = String(data.project.id ?? "").trim();
+        if (!activeProjectId || sourceProjectId !== activeProjectId)
+          throw Error(
+            `Project mismatch: this workspace is ${activeProjectId || "unknown"}, but the context source is ${sourceProjectId || "unknown"}.`,
+          );
+        if (String(data.project.branch ?? "").trim() !== "main")
+          throw Error("The context source must come from the exact main branch.");
+
+        const contextByKeyId = new Map();
+        const metadataByKeyId = new Map();
+        metadataRecords.forEach((entry, index) => {
+          const keyId = entry?.key_id == null
+            ? ""
+            : String(entry.key_id).trim();
+          if (!keyId)
+            throw Error(`Context record ${index + 1} is missing key_id.`);
+          if (contextByKeyId.has(keyId))
+            throw Error(`Duplicate key_id ${keyId} in the context source.`);
+          contextByKeyId.set(
+            keyId,
+            typeof entry.context_description === "string"
+              ? entry.context_description
+              : "",
+          );
+          metadataByKeyId.set(keyId, entry);
+        });
+
+        const activeKeyIds = new Set();
+        let matchedRows = 0;
+        let changedRows = 0;
+        rows.forEach((row) => {
+          const keyId = row?.key_id == null ? "" : String(row.key_id).trim();
+          if (!keyId) return;
+          activeKeyIds.add(keyId);
+          if (!contextByKeyId.has(keyId)) return;
+          const metadata = metadataByKeyId.get(keyId);
+          if (
+            metadata?.key != null &&
+            String(metadata.key) !== String(row.key ?? "")
+          )
+            throw Error(`Key identity mismatch for key_id ${keyId}.`);
+          const nextContext = contextByKeyId.get(keyId);
+          if (String(row.context_description ?? "") !== nextContext)
+            changedRows += 1;
+          row.context_description = nextContext;
+          matchedRows += 1;
+        });
+        if (!matchedRows)
+          throw Error("No context records matched the open review workspace.");
+
+        const unmatchedSourceRecords = [...contextByKeyId.keys()].filter(
+          (keyId) => !activeKeyIds.has(keyId),
+        ).length;
+        const activeRowsAbsentFromSource = [...activeKeyIds].filter(
+          (keyId) => !contextByKeyId.has(keyId),
+        ).length;
+        mergeContextIntoDocument(originalTolgeeJson, contextByKeyId);
+        mergeContextIntoDocument(tolgee, contextByKeyId);
+        render();
+        await persist();
+        const rowsWithContext = rows.filter(
+          (row) => String(row.context_description ?? "").trim().length > 0,
+        ).length;
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? `已为 ${matchedRows} 个条目刷新上下文说明；${changedRows} 个条目有更新，${rowsWithContext} 个当前条目包含上下文。审核进度保持不变。`
+            : `Context descriptions refreshed for ${matchedRows} entries; ${changedRows} changed and ${rowsWithContext} current entries now have context. Review progress was preserved.`,
+          9000,
+        );
+        return {
+          matchedRows,
+          changedRows,
+          rowsWithContext,
+          unmatchedSourceRecords,
+          activeRowsAbsentFromSource,
+        };
+      }
+      async function refreshProjectMetadata(data) {
+        if (
+          data?.type !== "tolgee_project_metadata" ||
+          data?.schema_version !== 1 ||
+          !Array.isArray(data?.keys)
+        )
+          throw Error(
+            "Choose a supported Tolgee project-metadata JSON containing tags, screenshots, and context.",
+          );
+        const tagResult = await refreshKeyTags(data);
+        const screenshotResult = await refreshScreenshotLinks(data);
+        const contextResult = await refreshContextDescriptions(data);
+        notify(
+          languageConfig.toolLanguage === "zh"
+            ? `项目元数据已刷新：${tagResult.matchedRows} 个标签记录、${screenshotResult.linkedRows} 个带截图的条目、${contextResult.rowsWithContext} 个带上下文的条目。审核进度保持不变。`
+            : `Project metadata refreshed: ${tagResult.matchedRows} tag records, ${screenshotResult.linkedRows} entries with screenshots, and ${contextResult.rowsWithContext} entries with context. Review progress was preserved.`,
+          10000,
+        );
+        return { tagResult, screenshotResult, contextResult };
       }
       function projectUpdateKeyId(value, label = "entry") {
         const keyId = value?.key_id == null
@@ -7655,18 +7993,25 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         );
         if ($("closeCloudAuth")) $("closeCloudAuth").hidden = !cloudUser;
         if ($("cloudAuthTitle"))
-          $("cloudAuthTitle").textContent = cloudUser ? "Account" : "Sign in";
+          $("cloudAuthTitle").textContent = cloudUser
+            ? tr("account")
+            : tr("signIn");
       }
       function setCloudPasswordVisibility(visible) {
         const input = $("cloudPassword");
         const button = $("toggleCloudPassword");
         input.type = visible ? "text" : "password";
         button.classList.toggle("is-visible", visible);
-        button.setAttribute(
-          "aria-label",
-          visible ? "Hide password" : "Show password",
-        );
-        button.title = visible ? "Hide password" : "Show password";
+        const label =
+          languageConfig.toolLanguage === "zh"
+            ? visible
+              ? "隐藏密码"
+              : "显示密码"
+            : visible
+              ? "Hide password"
+              : "Show password";
+        button.setAttribute("aria-label", label);
+        button.title = label;
       }
       async function closeCloudAuthModal() {
         if (!cloudUser) return;
@@ -7898,7 +8243,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       function formatCloudDate(value) {
         const date = new Date(value || "");
-        return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString();
+        return Number.isNaN(date.getTime())
+          ? languageConfig.toolLanguage === "zh"
+            ? "未知"
+            : "Unknown"
+          : date.toLocaleString(
+              languageConfig.toolLanguage === "zh" ? "zh-CN" : "en",
+            );
       }
       function cloudReviewerNames(record) {
         return String(record?.assigned_reviewers || "")
@@ -7927,7 +8278,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (defaultReviewer && !reviewers.includes(defaultReviewer))
           reviewers.unshift(defaultReviewer);
         targetSelect.innerHTML =
-          '<option value="">All target languages</option>' +
+          `<option value="">${esc(tr("allTargetLanguages"))}</option>` +
           targets
             .map(
               (target) =>
@@ -7935,7 +8286,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             )
             .join("");
         reviewerSelect.innerHTML =
-          '<option value="">All reviewers</option>' +
+          `<option value="">${esc(tr("allReviewers"))}</option>` +
           reviewers
             .map(
               (reviewer) =>
@@ -7973,39 +8324,42 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const progressColor = `hsl(${progressHue} 72% 42%)`;
         const ready = record.ready_for_export === true;
         const owner = ownerLabel
-          ? `<div class="cloud-project-meta">Uploaded by: ${esc(ownerLabel)}</div>`
+          ? `<div class="cloud-project-meta">${esc(tr("uploadedBy"))}: ${esc(ownerLabel)}</div>`
           : "";
         const reviewerCount = Math.max(0, Number(record.reviewer_count) || 0);
-        const assigned = `<div class="cloud-project-meta">Reviewers: ${esc(record.assigned_reviewers || "None assigned")} (${reviewerCount}/3)</div>`;
+        const assigned = `<div class="cloud-project-meta">${esc(tr("reviewersLabel"))}: ${esc(record.assigned_reviewers || tr("noneAssigned"))} (${reviewerCount}/3)</div>`;
         const openButton = canOpen
-          ? `<button class="primary" data-cloud-open="${esc(record.id)}">Continue</button>`
+          ? `<button class="primary" data-cloud-open="${esc(record.id)}">${esc(tr("continueProject"))}</button>`
           : "";
         const assignmentButton = adminControls
-          ? `<button class="utility" data-cloud-assign="${esc(record.id)}">Manage reviewers</button>`
+          ? `<button class="utility" data-cloud-assign="${esc(record.id)}">${esc(tr("manageReviewers"))}</button>`
           : "";
         const reuploadButton = adminControls
-          ? `<button class="utility" data-cloud-reupload="${esc(record.id)}">Re-upload</button>`
+          ? `<button class="utility" data-cloud-reupload="${esc(record.id)}">${esc(tr("reupload"))}</button>`
           : "";
         const packageButton = adminControls && ready
-          ? `<button class="utility" data-cloud-package="${esc(record.id)}">Generate final package</button>`
+          ? `<button class="utility" data-cloud-package="${esc(record.id)}">${esc(tr("generateFinalPackage"))}</button>`
           : "";
         const projectTools = canOpen
-          ? `<details class="cloud-project-tools"><summary>Project tools</summary><div class="cloud-project-tools-menu"><button class="utility" data-cloud-update="${esc(record.id)}">Update project</button><button class="utility" data-cloud-tags="${esc(record.id)}">Add / refresh tags</button><button class="utility" data-cloud-screenshots="${esc(record.id)}">Add / refresh screenshots</button></div></details>`
+          ? `<details class="cloud-project-tools"><summary>${esc(tr("projectTools"))}</summary><div class="cloud-project-tools-menu"><button class="utility" data-cloud-update="${esc(record.id)}">${esc(tr("updateProjectShort"))}</button><button class="utility" data-cloud-metadata="${esc(record.id)}">${esc(tr("refreshProjectMetadata"))}</button></div></details>`
           : "";
+        const pushedTitle = record.pushed_to_tolgee
+          ? tr("clearPushedToTolgee")
+          : tr("markPushedToTolgee");
         const pushedButton = adminControls
-          ? `<button type="button" class="cloud-pushed-toggle${record.pushed_to_tolgee ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${record.pushed_to_tolgee ? "true" : "false"}" title="${record.pushed_to_tolgee ? "Marked as pushed to Tolgee. Click to clear." : "Mark as pushed to Tolgee"}" aria-label="${record.pushed_to_tolgee ? "Clear pushed-to-Tolgee status" : "Mark as pushed to Tolgee"}">✓</button>`
+          ? `<button type="button" class="cloud-pushed-toggle${record.pushed_to_tolgee ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${record.pushed_to_tolgee ? "true" : "false"}" title="${esc(pushedTitle)}" aria-label="${esc(pushedTitle)}">✓</button>`
           : record.pushed_to_tolgee === true
-            ? '<span class="cloud-pushed-toggle is-pushed is-readonly" title="Pushed to Tolgee" aria-label="Pushed to Tolgee">✓</span>'
+            ? `<span class="cloud-pushed-toggle is-pushed is-readonly" title="${esc(tr("pushedToTolgee"))}" aria-label="${esc(tr("pushedToTolgee"))}">✓</span>`
             : "";
         return `<article class="cloud-project-card">
           <div>
-            <div class="cloud-project-title-row"><h3>${esc(record.project_name || `Project ${record.project_id}`)}</h3>${pushedButton}</div>
+            <div class="cloud-project-title-row"><h3>${esc(record.project_name || `${tr("projectLabel")} ${record.project_id}`)}</h3>${pushedButton}</div>
             ${owner}
             ${assigned}
-            <div class="cloud-project-meta">Project ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? "Double check" : "Review")}</div>
-            <div class="cloud-project-progress">${percent.toFixed(1)}% complete · ${record.completed_entries}/${record.total_entries} completed · ${record.pending_entries} pending · ${record.unable_to_translate_entries} unable · ${record.unchecked_unchanged_entries} unchecked unchanged</div>
-            <div class="cloud-progress-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent}%;background:${progressColor}"></span></div>
-            <div class="cloud-project-meta">Updated ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${ready ? "Ready for export" : "Not ready for export"}</span></div>
+            <div class="cloud-project-meta">${esc(tr("projectLabel"))} ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? tr("doubleCheckLabel") : tr("reviewLabel"))}</div>
+            <div class="cloud-project-progress">${percent.toFixed(1)}% ${esc(tr("completeLabel"))} · ${record.completed_entries}/${record.total_entries} ${esc(tr("completedLabel"))} · ${record.pending_entries} ${esc(tr("pendingLabel"))} · ${record.unable_to_translate_entries} ${esc(tr("unableLabel"))} · ${record.unchecked_unchanged_entries} ${esc(tr("uncheckedUnchangedLabel"))}</div>
+            <div class="cloud-progress-track" role="progressbar" aria-label="${esc(tr("overallProgress"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent}%;background:${progressColor}"></span></div>
+            <div class="cloud-project-meta">${esc(tr("updatedLabel"))} ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${esc(ready ? tr("readyForExport") : tr("notReadyForExport"))}</span></div>
           </div>
           <div class="cloud-project-actions">${openButton}${packageButton}${projectTools}${reuploadButton}${assignmentButton}</div>
         </article>`;
@@ -8025,20 +8379,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           (sum, record) => sum + Number(record.total_entries || 0),
           0,
         );
-        $("cloudProjectsSummary").innerHTML = `<span>${records.length} projects</span><span>${ready} ready for export</span><span>${total ? Math.round((completed / total) * 100) : 0}% overall review progress</span>`;
+        $("cloudProjectsSummary").innerHTML = `<span>${records.length} ${esc(tr("projectsLabel"))}</span><span>${ready} ${esc(tr("readySummary"))}</span><span>${total ? Math.round((completed / total) * 100) : 0}% ${esc(tr("overallProgress"))}</span>`;
         $("cloudProjectsList").innerHTML = records.length
           ? records
               .map((record) =>
                 cloudProjectCard(
                   record,
                   record.owner_is_current_user
-                    ? "You"
-                    : record.owner_display_name || "Another reviewer",
+                    ? tr("you")
+                    : record.owner_display_name || tr("anotherReviewer"),
                   record.can_edit === true || cloudRole === "admin",
                 ),
               )
               .join("")
-          : '<div class="empty"><b>No matching synchronized projects.</b></div>';
+          : `<div class="empty"><b>${esc(tr("noMatchingProjects"))}</b></div>`;
       }
       function renderAdminCloudProjects() {
         const records = filteredCloudRecords(
@@ -8057,20 +8411,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
                 ),
               )
               .join("")
-          : '<div class="empty"><b>No matching synchronized projects.</b></div>';
+          : `<div class="empty"><b>${esc(tr("noMatchingProjects"))}</b></div>`;
         const ready = records.filter((record) => record.ready_for_export).length;
         const reviewers = new Set(records.flatMap(cloudReviewerNames)).size;
-        $("cloudAdminSummary").innerHTML = `<span>${records.length} projects</span><span>${reviewers} reviewers</span><span>${ready} ready for export</span>`;
+        $("cloudAdminSummary").innerHTML = `<span>${records.length} ${esc(tr("projectsLabel"))}</span><span>${reviewers} ${esc(tr("reviewersSummary"))}</span><span>${ready} ${esc(tr("readySummary"))}</span>`;
       }
       async function loadCloudProjects(adminView = false) {
         const list = adminView ? $("cloudAdminList") : $("cloudProjectsList");
         const errorBox = adminView
           ? $("cloudAdminError")
           : $("cloudProjectsError");
-        list.innerHTML = '<div class="empty">Loading cloud projects…</div>';
+        list.innerHTML = `<div class="empty">${esc(tr("loadingCloudProjects"))}</div>`;
         errorBox.textContent = "";
         if (!cloudUser) {
-          list.innerHTML = '<div class="empty">Sign in first.</div>';
+          list.innerHTML = `<div class="empty">${esc(tr("signInFirst"))}</div>`;
           return;
         }
         try {
@@ -8166,7 +8520,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         } catch (error) {
           logClientError("Cloud project listing failed", error);
           list.innerHTML = "";
-          errorBox.textContent = error.message || "Could not load cloud projects.";
+          errorBox.textContent = error.message || tr("couldNotLoadCloudProjects");
         }
       }
       function cloudWorkspaceIdentity(data) {
@@ -8621,20 +8975,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             }).then((opened) => {
               if (opened) openProjectUpdateModal();
             });
-          const tagsButton = event.target.closest("[data-cloud-tags]");
-          if (tagsButton) {
-            pendingCloudTagWorkspaceId = tagsButton.dataset.cloudTags;
-            $("keyTagsFile").value = "";
-            $("keyTagsFile").click();
-          }
-          const screenshotsButton = event.target.closest(
-            "[data-cloud-screenshots]",
-          );
-          if (screenshotsButton) {
-            pendingCloudScreenshotWorkspaceId =
-              screenshotsButton.dataset.cloudScreenshots;
-            $("screenshotLinksFile").value = "";
-            $("screenshotLinksFile").click();
+          const metadataButton = event.target.closest("[data-cloud-metadata]");
+          if (metadataButton) {
+            pendingCloudMetadataWorkspaceId =
+              metadataButton.dataset.cloudMetadata;
+            $("projectMetadataFile").value = "";
+            $("projectMetadataFile").click();
           }
           const assignButton = event.target.closest("[data-cloud-assign]");
           if (assignButton) openCloudAssignments(assignButton.dataset.cloudAssign);
@@ -8832,15 +9178,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("applyProjectUpdate").disabled = false;
         }
       };
-      $("refreshKeyTagsTop").onclick = () => {
-        pendingCloudTagWorkspaceId = null;
-        $("keyTagsFile").value = "";
-        $("keyTagsFile").click();
+      $("refreshProjectMetadataTop").onclick = () => {
+        pendingCloudMetadataWorkspaceId = null;
+        $("projectMetadataFile").value = "";
+        $("projectMetadataFile").click();
       };
-      $("keyTagsFile").onchange = async (event) => {
+      $("projectMetadataFile").onchange = async (event) => {
         const file = event.target.files?.[0];
-        const workspaceId = pendingCloudTagWorkspaceId;
-        pendingCloudTagWorkspaceId = null;
+        const workspaceId = pendingCloudMetadataWorkspaceId;
+        pendingCloudMetadataWorkspaceId = null;
         if (!file) return;
         try {
           if (
@@ -8850,49 +9196,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             }))
           )
             return;
-          const data = await readFile(file);
-          await refreshKeyTags(data);
+          await refreshProjectMetadata(await readFile(file));
           if (workspaceId) await flushActiveWorkspaceToCloud();
           $("projectMenu").removeAttribute("open");
           if (workspaceId)
             await loadCloudProjects(cloudRole === "admin");
         } catch (error) {
-          logClientError("Key-tag refresh failed", error);
+          logClientError("Project metadata refresh failed", error);
           notify(
-            `${languageConfig.toolLanguage === "zh" ? "无法刷新键标签：" : "Could not refresh key tags: "}${error.message || "unknown error"}`,
-            9000,
-          );
-        } finally {
-          event.target.value = "";
-        }
-      };
-      $("refreshScreenshotLinksTop").onclick = () => {
-        pendingCloudScreenshotWorkspaceId = null;
-        $("screenshotLinksFile").value = "";
-        $("screenshotLinksFile").click();
-      };
-      $("screenshotLinksFile").onchange = async (event) => {
-        const file = event.target.files?.[0];
-        const workspaceId = pendingCloudScreenshotWorkspaceId;
-        pendingCloudScreenshotWorkspaceId = null;
-        if (!file) return;
-        try {
-          if (
-            workspaceId &&
-            !(await openCloudWorkspace(workspaceId, {
-              stayOnDashboard: true,
-            }))
-          )
-            return;
-          await refreshScreenshotLinks(await readFile(file));
-          if (workspaceId) await flushActiveWorkspaceToCloud();
-          $("projectMenu").removeAttribute("open");
-          if (workspaceId)
-            await loadCloudProjects(cloudRole === "admin");
-        } catch (error) {
-          logClientError("Screenshot-link refresh failed", error);
-          notify(
-            `${languageConfig.toolLanguage === "zh" ? "无法刷新截图链接：" : "Could not refresh screenshot links: "}${error.message || "unknown error"}`,
+            `${languageConfig.toolLanguage === "zh" ? "无法刷新项目元数据：" : "Could not refresh project metadata: "}${error.message || "unknown error"}`,
             9000,
           );
         } finally {

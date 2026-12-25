@@ -221,8 +221,7 @@
               <button id="autosaveFileTop" hidden>Change saving location</button>
               <button id="backupTop">Download backup</button>
               <button id="restoreTop">Restore backup</button>
-              <button id="refreshKeyTagsTop">Refresh key tags</button>
-              <button id="refreshScreenshotLinksTop">Refresh screenshot links</button>
+              <button id="refreshProjectMetadataTop">Refresh project metadata</button>
               <button id="updateProjectTop">Update existing project</button>
               <button id="cloudProjectsTop" hidden>Team projects</button>
               <button id="cloudAdminTop" hidden>Admin dashboard</button>
@@ -1003,17 +1002,10 @@
     />
     <input
       type="file"
-      id="keyTagsFile"
+      id="projectMetadataFile"
       class="hidden"
       accept="application/json,.json"
-      aria-label="Choose Tolgee key tags JSON"
-    />
-    <input
-      type="file"
-      id="screenshotLinksFile"
-      class="hidden"
-      accept="application/json,.json"
-      aria-label="Choose latest Tolgee JSON with screenshot links"
+      aria-label="Choose Tolgee project metadata JSON"
     />
     <div
       class="modalbg"
@@ -1091,23 +1083,23 @@
         <form id="cloudLoginForm" autocomplete="on">
           <div class="modalbody">
             <div class="dashboard-preferences" aria-label="Display preferences">
-              <label><span>Theme</span>
+              <label><span id="cloudAuthThemeLabel">Theme</span>
                 <select id="cloudAuthTheme" data-theme-selector>
                   <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
                 </select>
               </label>
-              <label><span>Interface</span>
+              <label><span id="cloudAuthInterfaceLabel">Interface</span>
                 <select id="cloudAuthLanguage" data-tool-language-selector>
                   <option value="en">English</option><option value="zh">简体中文</option>
                 </select>
               </label>
             </div>
             <div id="cloudSignedOutView">
-              <p>Sign in to synchronize review work between your devices.</p>
-              <label class="cloud-field"><span>Email</span>
+              <p id="cloudAuthIntro">Sign in to synchronize review work between your devices.</p>
+              <label class="cloud-field"><span id="cloudEmailLabel">Email</span>
                 <input id="cloudEmail" name="username" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required />
               </label>
-              <label class="cloud-field"><span>Password</span>
+              <label class="cloud-field"><span id="cloudPasswordLabel">Password</span>
                 <span class="cloud-password-control">
                   <input id="cloudPassword" name="password" type="password" autocomplete="current-password" required />
                   <button type="button" id="toggleCloudPassword" class="password-visibility" aria-label="Show password" title="Show password">👁</button>
@@ -1115,8 +1107,8 @@
               </label>
             </div>
             <div id="cloudSignedInView" hidden>
-              <p>Signed in as <strong id="cloudAccountEmail"></strong></p>
-              <p>Role: <strong id="cloudAccountRole">reviewer</strong></p>
+              <p><span id="cloudSignedInLabel">Signed in as</span> <strong id="cloudAccountEmail"></strong></p>
+              <p><span id="cloudRoleLabel">Role:</span> <strong id="cloudAccountRole">reviewer</strong></p>
             </div>
             <div id="cloudAuthError" class="modal-error" role="alert"></div>
           </div>
@@ -1149,27 +1141,27 @@
         </div>
         <div class="modalbody">
           <div class="dashboard-preferences" aria-label="Dashboard preferences">
-            <label><span>Theme</span>
+            <label><span id="cloudProjectsThemeLabel">Theme</span>
               <select id="cloudProjectsTheme" data-theme-selector>
                 <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
               </select>
             </label>
-            <label><span>Interface</span>
+            <label><span id="cloudProjectsInterfaceLabel">Interface</span>
               <select id="cloudProjectsLanguage" data-tool-language-selector>
                 <option value="en">English</option><option value="zh">简体中文</option>
               </select>
             </label>
-            <p>Use <b>Project tools</b> on an assigned project to update it, refresh tags, or refresh screenshot links.</p>
+            <p id="cloudProjectsHelp">Use <b>Project tools</b> on an assigned project to update it or refresh its tags, screenshot links, and context together.</p>
           </div>
-          <p class="cloud-list-intro">See team progress and continue a project assigned to you.</p>
+          <p class="cloud-list-intro" id="cloudProjectsIntro">See team progress and continue a project assigned to you.</p>
           <div class="cloud-team-toolbar">
             <div class="cloud-admin-summary" id="cloudProjectsSummary"></div>
-            <label>Target language
+            <label><span id="cloudProjectsTargetLabel">Target language</span>
               <select id="cloudTargetFilter">
                 <option value="">All target languages</option>
               </select>
             </label>
-            <label>Reviewer
+            <label><span id="cloudProjectsReviewerLabel">Reviewer</span>
               <select id="cloudReviewerFilter">
                 <option value="">All reviewers</option>
               </select>
@@ -1203,26 +1195,26 @@
         </div>
         <div class="modalbody">
           <div class="dashboard-preferences" aria-label="Dashboard preferences">
-            <label><span>Theme</span>
+            <label><span id="cloudAdminThemeLabel">Theme</span>
               <select id="cloudAdminTheme" data-theme-selector>
                 <option value="original">Original</option><option value="palette-1">Verdigris</option><option value="palette-2">Lavender</option><option value="palette-3">Orange / Blue</option><option value="palette-4">Raspberry / Forest</option><option value="palette-5">Twilight / Teal</option><option value="palette-6">Ocean / Berry</option><option value="palette-7">Qwen Violet</option>
               </select>
             </label>
-            <label><span>Interface</span>
+            <label><span id="cloudAdminInterfaceLabel">Interface</span>
               <select id="cloudAdminLanguage" data-tool-language-selector>
                 <option value="en">English</option><option value="zh">简体中文</option>
               </select>
             </label>
-            <p>Use <b>Project tools</b> on a project to update it, refresh tags, or refresh screenshot links.</p>
+            <p id="cloudAdminHelp">Use <b>Project tools</b> on a project to update it or refresh its tags, screenshot links, and context together.</p>
           </div>
           <div class="cloud-team-toolbar">
             <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
-            <label>Target language
+            <label><span id="cloudAdminTargetLabel">Target language</span>
               <select id="cloudAdminTargetFilter">
                 <option value="">All target languages</option>
               </select>
             </label>
-            <label>Reviewer
+            <label><span id="cloudAdminReviewerLabel">Reviewer</span>
               <select id="cloudAdminReviewerFilter">
                 <option value="">All reviewers</option>
               </select>
@@ -1269,6 +1261,6 @@
     <script src="./icu-bundle.js?v=20261221-2"></script>
     <script src="./native-bridge-bundle.js?v=20261221-2"></script>
     <script src="./cloud-sync-bundle.js?v=20261221-2"></script>
-    <script src="./app.js?v=20261223-4"></script>
+    <script src="./app.js?v=20261225-6"></script>
   </body>
 </html>
