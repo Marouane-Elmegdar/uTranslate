@@ -1,10 +1,11 @@
-const CACHE_NAME = "utranslate-mobile-v23-chinese-login-dashboard";
+const CACHE_NAME = "utranslate-mobile-v24-project-parts";
 const SCREENSHOT_CACHE_NAME = "utranslate-tolgee-screenshots-v1";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./workspace-parts.js",
   "./icu-bundle.js",
   "./native-bridge-bundle.js",
   "./cloud-sync-bundle.js",

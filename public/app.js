@@ -3,6 +3,8 @@
       const $ = (id) => document.getElementById(id);
       const nativeApp = window.UTranslateNative?.isNative === true;
       const cloudClient = window.UTranslateCloud?.client || null;
+      const workspaceParts = window.UTranslateParts;
+      const REVIEW_PART_SIZE = 500;
       document.documentElement.classList.toggle("native-app", nativeApp);
       const logClientError = (context, error) =>
         console.error(`[uTranslate] ${context}`, error);
@@ -481,6 +483,8 @@
         cloudWorkspaceId = null,
         cloudWorkspaceKey = null,
         cloudWorkspaceVersion = null,
+        cloudManifest = null,
+        cloudSession = 0,
         cloudWorkspaceOwnerId = null,
         cloudBlockedWorkspaceKey = null,
         restoredCloudLink = null,
@@ -1911,6 +1915,49 @@
         const mode = doubleCheckMode ? "double_check" : "review";
         return `${tolgee.project.id}:${base}:${target}:${mode}`;
       }
+      function resetCloudSession() {
+        cloudSession++;
+        cloudManifest = null;
+        clearTimeout(cloudSyncTimer);
+        cloudSyncTimer = null;
+        pendingCloudSnapshot = null;
+        cloudChangeRevision = 0;
+        cloudSyncedRevision = 0;
+        $("projectPart").value = "";
+      }
+      function cloudTransferProgress(uploading, element = null) {
+        const zh = languageConfig.toolLanguage === "zh";
+        const verb = uploading ? (zh ? "正在上传" : "Uploading") : (zh ? "正在加载" : "Loading");
+        return (done, total) => {
+          const message = `${verb} ${Math.floor(done * 100 / total)}%`;
+          if (element) element.textContent = message;
+          else setCloudStatus(message, "syncing");
+        };
+      }
+      async function readCloudWorkspace(id, { skipVersion, requireReady, progress } = {}) {
+        // A concurrent save can retire pieces between two reads. Restart once
+        // from a new manifest, never combine two versions of a project.
+        for (let attempt = 0; ; attempt++) {
+          const result = await cloudClient.from("review_workspaces")
+            .select("id,user_id,workspace_key,project_name,workflow_mode,workspace_data,sync_version,updated_at,ready_for_export")
+            .eq("id", id).single();
+          if (result.error) throw result.error;
+          const record = result.data;
+          if (requireReady && record.ready_for_export !== true)
+            throw Error("This project is not ready for final package generation.");
+          const manifest = workspaceParts.isManifest(record.workspace_data) ? record.workspace_data : null;
+          if (skipVersion != null && String(skipVersion) === String(record.sync_version))
+            return { record, manifest };
+          try {
+            const snapshot = await workspaceParts.read(cloudClient, record, progress);
+            if (!snapshot?.tolgee || !Array.isArray(snapshot.rows))
+              throw Error("This cloud project does not contain a valid review backup.");
+            return { record, manifest, snapshot };
+          } catch (error) {
+            if (!manifest || attempt > 0) throw error;
+          }
+        }
+      }
       function rememberCurrentCloudLink() {
         if (!cloudWorkspaceId) return;
         restoredCloudLink = {
@@ -1921,9 +1968,11 @@
         };
       }
       function workspaceProgressSummaryForRows(sourceRows, isDoubleCheck = false) {
+        // Dashboard progress belongs to the project, independent of which
+        // reviewer saved last and what part or role filter they were using.
         const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : [])
           .map(normalizePersistedRow)
-          .filter((row) => !isDeletedAfterUpdate(row) && !rowHiddenForCurrentRole(row));
+          .filter((row) => !isDeletedAfterUpdate(row));
         const total = normalizedRows.length;
         const unable = normalizedRows.filter(
           (row) => row?.unable_to_translate === true,
@@ -1954,10 +2003,9 @@
           unchecked_unchanged_entries: unchecked,
         };
       }
-      function workspaceProgressSummary() {
-        return workspaceProgressSummaryForRows(rows, doubleCheckMode);
-      }
       function setCloudStatus(message, kind = "") {
+        $("retryCloudSave").hidden = kind !== "error" || !cloudWorkspaceNeedsSync();
+        $("retryCloudSave").textContent = languageConfig.toolLanguage === "zh" ? "重试保存" : "Retry save";
         [$("cloudSyncStatus"), $("setupCloudStatus")].forEach((element) => {
           if (!element) return;
           element.textContent = message;
@@ -2000,8 +2048,10 @@
       async function loadCloudIdentity(user) {
         const previousUserId = cloudUser?.id || null;
         cloudUser = user || null;
-        if (previousUserId !== (cloudUser?.id || null))
+        if (previousUserId !== (cloudUser?.id || null)) {
+          resetCloudSession();
           teamReviewerFilterInitialized = false;
+        }
         cloudProfile = null;
         cloudRole = "reviewer";
         if (!cloudUser || !cloudClient) {
@@ -2057,28 +2107,16 @@
           cloudWorkspaceKey = restoredCloudLink.workspace_key || currentCloudWorkspaceKey();
           cloudWorkspaceVersion = restoredCloudLink.sync_version ?? null;
           cloudWorkspaceOwnerId = restoredCloudLink.owner_user_id || cloudUser.id;
-          const restoredVersion = cloudWorkspaceVersion;
-          const currentResult = await cloudClient
-            .from("review_workspaces")
-            .select("id,user_id,workspace_key,workflow_mode,workspace_data,sync_version,last_device_id,updated_at")
-            .eq("id", restoredCloudLink.workspace_id)
-            .maybeSingle();
-          if (currentResult.error)
-            logClientError("Cloud workspace version refresh failed", currentResult.error);
-          else if (currentResult.data) {
-            const current = currentResult.data;
-            const cloudCopyIsNewer =
-              String(current.sync_version ?? "") !==
-              String(restoredVersion ?? "");
-            if (
-              cloudCopyIsNewer &&
-              current.workspace_data?.tolgee &&
-              Array.isArray(current.workspace_data?.rows)
-            ) {
+          try {
+            const { record: current, manifest, snapshot } = await readCloudWorkspace(
+              restoredCloudLink.workspace_id,
+              { skipVersion: cloudWorkspaceVersion, progress: cloudTransferProgress(false) },
+            );
+            if (snapshot) {
               cloudHydrating = true;
               try {
                 configureDoubleCheckMode(false);
-                importBackup(current.workspace_data);
+                importBackup(snapshot);
                 if (current.workflow_mode === "double_check")
                   configureDoubleCheckMode(true);
                 cloudWorkspaceId = current.id;
@@ -2103,12 +2141,14 @@
               cloudWorkspaceVersion = current.sync_version;
               cloudWorkspaceOwnerId = current.user_id;
             }
-            restoredCloudLink = {
-              ...restoredCloudLink,
-              workspace_key: cloudWorkspaceKey,
-              owner_user_id: cloudWorkspaceOwnerId,
-              sync_version: cloudWorkspaceVersion,
-            };
+            cloudManifest = manifest;
+            rememberCurrentCloudLink();
+          } catch (error) {
+            logClientError("Cloud workspace version refresh failed", error);
+            cloudBlockedWorkspaceKey = currentCloudWorkspaceKey();
+            updateCloudControls();
+            setCloudStatus("Reopen project to sync", "conflict");
+            return;
           }
         }
         updateCloudControls();
@@ -2160,6 +2200,7 @@
         pendingCloudSnapshot = {
           snapshot: snapshot || workspaceSnapshot({ backup: true }),
           revision,
+          session: cloudSession,
         };
         clearTimeout(cloudSyncTimer);
         setCloudStatus("Cloud sync pending", "syncing");
@@ -2167,16 +2208,23 @@
           cloudSyncTimer = null;
           const next = pendingCloudSnapshot;
           pendingCloudSnapshot = null;
-          if (!next) return;
-          cloudSyncQueue = cloudSyncQueue
-            .then(() =>
-              syncWorkspaceToCloud(next.snapshot, next.revision),
-            )
-            .catch((error) => {
-              logClientError("Cloud autosave failed", error);
-              setCloudStatus("Cloud sync failed", "error");
-            });
+          if (next) enqueueCloudSave(next);
         }, 700);
+      }
+      function enqueueCloudSave({ snapshot, revision, session }) {
+        const save = cloudSyncQueue.then(() => {
+          if (session !== cloudSession || revision <= cloudSyncedRevision) return;
+          return syncWorkspaceToCloud(snapshot, revision, session);
+        });
+        cloudSyncQueue = save.catch((error) => {
+          if (session !== cloudSession) return;
+          logClientError("Cloud autosave failed", error);
+          setCloudStatus("Cloud sync failed", "error");
+          notify(languageConfig.toolLanguage === "zh"
+            ? `云端保存失败。请重试或下载备份。 ${error.message || ""}`
+            : `Cloud save failed. Retry save or download a backup. ${error.message || ""}`, 10000);
+        });
+        return save;
       }
       function cloudWorkspaceNeedsSync() {
         return Boolean(
@@ -2194,37 +2242,37 @@
           setCloudStatus("Cloud sync pending", "syncing");
         else setCloudStatus(`Synced ${new Date().toLocaleTimeString()}`, "ok");
       }
-      async function syncWorkspaceToCloud(
-        snapshot,
-        revision = cloudChangeRevision,
-      ) {
+      async function syncWorkspaceToCloud(snapshot, revision, session) {
         if (!cloudClient || !cloudUser || !snapshot?.tolgee) return;
         const nextKey = currentCloudWorkspaceKey();
-        if (!nextKey) return;
+        if (!nextKey || cloudBlockedWorkspaceKey === nextKey) return;
         if (cloudWorkspaceKey && cloudWorkspaceKey !== nextKey) {
           cloudWorkspaceId = null;
+          cloudManifest = null;
           cloudWorkspaceVersion = null;
           cloudWorkspaceOwnerId = null;
           cloudBlockedWorkspaceKey = null;
         }
         cloudWorkspaceKey = nextKey;
         setCloudStatus("Syncing…", "syncing");
-        const progress = workspaceProgressSummary();
-        const project = tolgee.project || {};
+        const progress = workspaceProgressSummaryForRows(
+          snapshot.rows, snapshot.workflowMode === "double_check",
+        );
+        const project = snapshot.tolgee.project || {};
         const record = {
           workspace_key: nextKey,
           project_id: String(project.id ?? ""),
           project_name: project.name || `Project ${project.id ?? ""}`,
-          base_language_tag: languageConfig.baseTag || languageConfig.baseCode,
-          target_language_tag: languageConfig.targetTag || languageConfig.targetCode,
-          workflow_mode: doubleCheckMode ? "double_check" : "review",
-          workspace_data: snapshot,
+          base_language_tag: snapshot.languageConfig.baseTag || snapshot.languageConfig.baseCode,
+          target_language_tag: snapshot.languageConfig.targetTag || snapshot.languageConfig.targetCode,
+          workflow_mode: snapshot.workflowMode,
           ...progress,
           last_device_id: cloudDeviceId,
           client_updated_at: new Date().toISOString(),
         };
         if (!cloudWorkspaceId) {
           const summaries = await cloudClient.rpc("list_team_workspace_summaries");
+          if (session !== cloudSession) return;
           if (summaries.error) throw summaries.error;
           const identityMatches = (summaries.data || []).filter(
             (item) =>
@@ -2262,85 +2310,50 @@
             cloudWorkspaceOwnerId = existing.user_id;
             cloudWorkspaceKey = existing.workspace_key || nextKey;
           }
-          if (!cloudWorkspaceId) {
-            const inserted = await cloudClient
-              .from("review_workspaces")
-              .insert({ ...record, user_id: cloudUser.id })
-              .select("id,user_id,sync_version,updated_at")
-              .single();
-            if (inserted.error) throw inserted.error;
-            cloudWorkspaceId = inserted.data.id;
-            cloudWorkspaceVersion = inserted.data.sync_version;
-            cloudWorkspaceOwnerId = inserted.data.user_id;
-            cloudBlockedWorkspaceKey = null;
-            rememberCurrentCloudLink();
-            markCloudRevisionSynced(revision);
-            return;
-          }
         }
-        {
-          let request = cloudClient
-            .from("review_workspaces")
-            .update(record)
-            .eq("id", cloudWorkspaceId);
-          if (cloudWorkspaceVersion != null)
-            request = request.eq("sync_version", cloudWorkspaceVersion);
-          const updated = await request
-            .select("id,user_id,sync_version,updated_at")
-            .maybeSingle();
-          if (updated.error) throw updated.error;
-          if (!updated.data) {
-            const latestResult = await cloudClient
-              .from("review_workspaces")
-              .select("id,user_id,workspace_key,sync_version,last_device_id")
-              .eq("id", cloudWorkspaceId)
-              .maybeSingle();
-            if (latestResult.error) throw latestResult.error;
-            const latest = latestResult.data;
-            if (
-              latest &&
-              latest.last_device_id === cloudDeviceId &&
-              latest.sync_version != null
-            ) {
-              cloudWorkspaceVersion = latest.sync_version;
-              cloudWorkspaceOwnerId = latest.user_id;
-              cloudWorkspaceKey = latest.workspace_key || nextKey;
-              let retry = cloudClient
-                .from("review_workspaces")
-                .update(record)
-                .eq("id", cloudWorkspaceId)
-                .eq("sync_version", latest.sync_version);
-              const retried = await retry
-                .select("id,user_id,sync_version,updated_at")
-                .maybeSingle();
-              if (retried.error) throw retried.error;
-              if (retried.data) {
-                cloudWorkspaceVersion = retried.data.sync_version;
-                cloudWorkspaceOwnerId = retried.data.user_id;
-                cloudWorkspaceKey = nextKey;
-                cloudBlockedWorkspaceKey = null;
-                rememberCurrentCloudLink();
-                markCloudRevisionSynced(revision);
-                return;
-              }
-            }
-            cloudBlockedWorkspaceKey = nextKey;
-            setCloudStatus("Cloud conflict", "conflict");
-            notify(
-              "Cloud sync stopped because the saved cloud version is newer than this page. Reopen the project from the dashboard before continuing, so no newer work is overwritten.",
-              10000,
-            );
-            return;
-          }
-          cloudWorkspaceVersion = updated.data.sync_version;
-          cloudWorkspaceOwnerId = updated.data.user_id;
-          cloudWorkspaceKey = nextKey;
-          cloudBlockedWorkspaceKey = null;
-          rememberCurrentCloudLink();
+        const progressLabel = cloudTransferProgress(true);
+        record.workspace_data = await workspaceParts.stage(
+          cloudClient, snapshot, cloudManifest,
+          (done, total) => { if (session === cloudSession) progressLabel(done, total); },
+        );
+        if (session !== cloudSession || nextKey !== currentCloudWorkspaceKey()) return;
+        const table = cloudClient.from("review_workspaces");
+        let request;
+        if (cloudWorkspaceId) {
+          if (cloudWorkspaceVersion == null)
+            throw Error("Reopen this project to retrieve its current cloud version.");
+          request = table.update(record)
+            .eq("id", cloudWorkspaceId)
+            .eq("sync_version", cloudWorkspaceVersion);
+        } else {
+          request = table.insert({ ...record, user_id: cloudUser.id });
         }
+        const result = await request.select("id,user_id,sync_version,updated_at").maybeSingle();
+        if (session !== cloudSession) return;
+        if (result.error) throw result.error;
+        if (!result.data) {
+          // A device ID is shared by browser tabs. It cannot prove that the
+          // newer save belongs to this tab or that its parts can be reused.
+          cloudBlockedWorkspaceKey = nextKey;
+          setCloudStatus("Cloud conflict", "conflict");
+          notify(
+            "Cloud sync stopped because the saved cloud version is newer than this page. Download a backup of your changes and reopen the project from the dashboard.",
+            10000,
+          );
+          return;
+        }
+        cloudManifest = workspaceParts.isManifest(record.workspace_data) ? record.workspace_data : null;
+        cloudWorkspaceId = result.data.id;
+        cloudWorkspaceVersion = result.data.sync_version;
+        cloudWorkspaceOwnerId = result.data.user_id;
+        cloudWorkspaceKey = nextKey;
+        cloudBlockedWorkspaceKey = null;
+        rememberCurrentCloudLink();
         markCloudRevisionSynced(revision);
       }
       async function persist() {
+        const session = cloudSession;
+        const syncToCloud = !cloudHydrating;
         const persistedRows = rowsWithoutScreenshotImages();
         const payload = workspaceSnapshot({ persistedRows });
         const backupPayload = tolgee
@@ -2478,7 +2491,8 @@
               );
             }
           }
-          if (backupPayload && !cloudHydrating) queueCloudSync(backupPayload);
+          if (backupPayload && syncToCloud && session === cloudSession)
+            queueCloudSync(backupPayload);
           if (!browserSaved && !autosaveDirectoryHandle && !autosaveFileHandle)
             notify("Auto-save failed. Download a progress backup now.");
         });
@@ -3066,6 +3080,43 @@
           .forEach((b) => b.classList.toggle("active", b.dataset.view === v));
         render();
       }
+      // A review part is a fixed range in source order, before filtering or
+      // sorting. Only the desk is scoped. Sync, backup and export use all rows.
+      function projectPartRows() {
+        const part = Number($("projectPart").value);
+        if (!part || currentView === "deleted") return rows;
+        return rows.slice((part - 1) * REVIEW_PART_SIZE, part * REVIEW_PART_SIZE);
+      }
+      function refreshProjectParts() {
+        const select = $("projectPart");
+        const zh = languageConfig.toolLanguage === "zh";
+        const previous = select.value;
+        const size = REVIEW_PART_SIZE;
+        const options = [];
+        let total = 0, completed = 0;
+        for (let i = 0; i < rows.length; i += size) {
+          const partRows = rows.slice(i, i + size).filter(
+            (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
+          );
+          if (!partRows.length) continue;
+          const done = partRows.filter((r) => doubleCheckMode
+            ? r.doubleChecked && !hasAttentionState(r) : hasReviewDecision(r)).length;
+          completed += done;
+          total += partRows.length;
+          const number = i / size + 1;
+          const label = zh ? `第 ${number} 部分` : `Part ${number}`;
+          options.push(new Option(`${label} · ${done}/${partRows.length}${done === partRows.length ? " ✓" : ""}`, String(number)));
+        }
+        select.hidden = options.length < 2 || currentView === "deleted";
+        select.setAttribute("aria-label", zh ? "项目分段" : "Project part");
+        select.title = zh
+          ? "按原始顺序分段审核，导出时包含所有部分。"
+          : "Review in source order. Final export includes all parts.";
+        const label = zh ? "全部分段" : "All parts";
+        select.replaceChildren(new Option(`${label} · ${completed}/${total}`, ""), ...options);
+        if (options.length > 1 && options.some((option) => option.value === previous))
+          select.value = previous;
+      }
       function mobileDeckEnabled() {
         if (!mobileDeckMedia.matches) return false;
         return doubleCheckMode
@@ -3077,6 +3128,7 @@
         return JSON.stringify({
           mode: doubleCheckMode ? "double" : "review",
           view: currentView,
+          part: $("projectPart").value,
           query: $("q")?.value || "",
           scopes,
           confidence: $("confidence")?.value || "any",
@@ -3267,7 +3319,7 @@
       function doubleCheckVisibleRows() {
         const q = $("q").value.trim().toLowerCase();
         const scopes = selectedSearchScopes();
-        return rows.filter((r) => {
+        return projectPartRows().filter((r) => {
           if (isDeletedAfterUpdate(r) || rowHiddenForCurrentRole(r)) return false;
           const selectedTag = $("tagFilter")?.value || "";
           if (selectedTag && !rowHasReviewTag(r, selectedTag)) return false;
@@ -3379,7 +3431,7 @@
         }
       }
       function renderDoubleCheck() {
-        const activeRows = rows.filter(
+        const activeRows = projectPartRows().filter(
           (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
         );
         const all = activeRows.length;
@@ -3448,7 +3500,7 @@
           searchScopes = selectedSearchScopes(),
           c = $("confidence").value,
           selectedTag = $("tagFilter")?.value || "";
-        let arr = rows.filter((r) => {
+        let arr = projectPartRows().filter((r) => {
           const deleted = isDeletedAfterUpdate(r);
           if (currentView === "deleted") return deleted && !rowHiddenForCurrentRole(r);
           if (deleted || rowHiddenForCurrentRole(r)) return false;
@@ -3550,11 +3602,12 @@
       }
       function render() {
         refreshTagFilterOptions();
+        refreshProjectParts();
         if (doubleCheckMode) {
           renderDoubleCheck();
           return;
         }
-        const activeRows = rows.filter(
+        const activeRows = projectPartRows().filter(
           (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
         );
         const deletedRows = rows.filter(
@@ -6352,7 +6405,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         isDoubleCheck = doubleCheckMode,
       ) {
         const reviewRows = (Array.isArray(sourceRows) ? sourceRows : []).filter(
-          (row) => !isDeletedAfterUpdate(row) && !rowHiddenForCurrentRole(row),
+          (row) => !isDeletedAfterUpdate(row),
         );
         const needsClarification = reviewRows.filter(
           (row) =>
@@ -6400,9 +6453,19 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const clarification = readiness.needsClarification.length;
         const unable = readiness.unableToTranslate.length;
         if (!pending && !unchecked && !clarification && !unable) return "";
-        if (languageConfig.toolLanguage === "zh")
-          return `无法导出最终文件。\n\n必须全部为 0：\n待处理：${pending}\n未检查的未更改提案：${unchecked}\n需要人工澄清：${clarification}\n无法翻译：${unable}\n\n请先处理每一个条目。`;
-        return `Cannot export the final file.\n\nAll four counts must be 0:\nPending: ${pending}\nUnchecked unchanged proposals: ${unchecked}\nNeeds human clarification: ${clarification}\nUnable to translate: ${unable}\n\nResolve every entry first.`;
+        const adminOnly = [
+          ...readiness.pending, ...readiness.uncheckedUnchanged,
+          ...readiness.needsClarification, ...readiness.unableToTranslate,
+        ].filter(rowHiddenForCurrentRole).length;
+        const zh = languageConfig.toolLanguage === "zh";
+        const adminNote = adminOnly
+          ? zh
+            ? `\n其中 ${adminOnly} 条仅管理员可见，请联系管理员审核。`
+            : `\nOf these, ${adminOnly} require an admin to review them.`
+          : "";
+        if (zh)
+          return `无法导出最终文件。\n\n整个项目的以下四项必须全部为 0：\n待处理：${pending}\n未检查的未更改提案：${unchecked}\n需要人工澄清：${clarification}\n无法翻译：${unable}${adminNote}`;
+        return `Cannot export the final file.\n\nAll four counts must be 0 across the entire project:\nPending: ${pending}\nUnchecked unchanged proposals: ${unchecked}\nNeeds human clarification: ${clarification}\nUnable to translate: ${unable}${adminNote}`;
       }
       function buildFinalTransferSnapshot(readiness) {
         const payload = workspaceSnapshot({ backup: true });
@@ -6586,6 +6649,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           throw Error(
             "This does not look like a progress backup exported by this tool.",
           );
+        resetCloudSession();
         restoredCloudLink = data.cloud_sync || null;
         cloudWorkspaceId = null;
         cloudWorkspaceKey = null;
@@ -7835,6 +7899,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           let sourceData = null;
           if (tf) sourceData = await readFile(tf);
           if (sourceData) {
+            resetCloudSession();
             originalTolgeeJson = clone(sourceData);
             const parsed = parseTolgee(clone(sourceData));
             tolgee = parsed.data;
@@ -8089,9 +8154,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
       }
       async function clearActiveWorkspaceFromDevice() {
-        clearTimeout(cloudSyncTimer);
-        cloudSyncTimer = null;
-        pendingCloudSnapshot = null;
+        resetCloudSession();
         cloudHydrating = false;
         configureDoubleCheckMode(false);
         tolgee = null;
@@ -8145,6 +8208,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         showSetupScreen();
       }
       async function flushActiveWorkspaceToCloud() {
+        await persistQueue;
         if (!tolgee) return;
         if (!cloudClient || !cloudUser)
           throw Error("The account is no longer connected.");
@@ -8159,10 +8223,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         pendingCloudSnapshot = null;
         await cloudSyncQueue;
         if (!pending && !cloudWorkspaceNeedsSync()) return false;
-        const revision = pending?.revision ?? ++cloudChangeRevision;
-        const snapshot =
-          pending?.snapshot || workspaceSnapshot({ backup: true });
-        await syncWorkspaceToCloud(snapshot, revision);
+        await enqueueCloudSave(pending || {
+          snapshot: workspaceSnapshot({ backup: true }),
+          revision: ++cloudChangeRevision,
+          session: cloudSession,
+        });
         if (
           !cloudWorkspaceId ||
           cloudBlockedWorkspaceKey === currentCloudWorkspaceKey()
@@ -8178,6 +8243,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const logo = $("workspaceHomeLogo");
         if (logo) logo.disabled = true;
         try {
+          await persistQueue;
           if (tolgee && cloudUser) {
             if (cloudWorkspaceNeedsSync()) {
               setCloudStatus("Saving before returning…", "syncing");
@@ -8214,6 +8280,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         if (!cloudClient) return;
         $("cloudLogout").disabled = true;
         try {
+          await persistQueue;
           if (tolgee && cloudWorkspaceNeedsSync()) {
             setCloudStatus("Saving before sign-out…", "syncing");
             await flushActiveWorkspaceToCloud();
@@ -8598,17 +8665,24 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             identity.workflowMode === "double_check",
           );
           const replacementWorkspaceKey = `${identity.projectId}:${identity.baseTag || record.base_language_tag || "base"}:${identity.targetTag}:${identity.workflowMode}`;
+          if (record.sync_version == null)
+            throw Error("Refresh the dashboard to retrieve the current cloud version.");
+          const button = document.querySelector(`[data-cloud-reupload="${record.id}"]`);
+          const snapshot = {
+            ...backup,
+            cloud_sync: {
+              workspace_id: record.id,
+              workspace_key: replacementWorkspaceKey,
+              owner_user_id: record.user_id,
+              sync_version: record.sync_version,
+            },
+          };
+          if (button) button.disabled = true;
           const replacement = {
             workspace_key: replacementWorkspaceKey,
-            workspace_data: {
-              ...backup,
-              cloud_sync: {
-                workspace_id: record.id,
-                workspace_key: replacementWorkspaceKey,
-                owner_user_id: record.user_id,
-                sync_version: record.sync_version,
-              },
-            },
+            workspace_data: await workspaceParts.stage(
+              cloudClient, snapshot, null, cloudTransferProgress(true, button),
+            ),
             base_language_tag:
               identity.baseTag || record.base_language_tag || "base",
             target_language_tag: identity.targetTag,
@@ -8617,13 +8691,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             last_device_id: cloudDeviceId,
             client_updated_at: new Date().toISOString(),
           };
-          let request = cloudClient
+          const updated = await cloudClient
             .from("review_workspaces")
             .update(replacement)
-            .eq("id", record.id);
-          if (record.sync_version != null)
-            request = request.eq("sync_version", record.sync_version);
-          const updated = await request
+            .eq("id", record.id)
+            .eq("sync_version", record.sync_version)
             .select("id,sync_version,updated_at")
             .maybeSingle();
           if (updated.error) throw updated.error;
@@ -8632,9 +8704,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               "This project changed after the dashboard loaded. Refresh the dashboard and try the re-upload again.",
             );
           if (cloudWorkspaceId === record.id) {
-            clearTimeout(cloudSyncTimer);
-            cloudSyncTimer = null;
-            pendingCloudSnapshot = null;
+            resetCloudSession();
             cloudWorkspaceVersion = updated.data.sync_version;
             cloudWorkspaceKey = replacementWorkspaceKey;
             cloudBlockedWorkspaceKey = replacementWorkspaceKey;
@@ -8655,6 +8725,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           logClientError("Admin project re-upload failed", error);
           errorBox.textContent = error.message || "Could not replace this project.";
         } finally {
+          const button = document.querySelector(`[data-cloud-reupload="${record.id}"]`);
+          if (button) {
+            button.disabled = false;
+            button.textContent = tr("reupload");
+          }
           $("cloudReuploadInput").value = "";
         }
       }
@@ -8664,20 +8739,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         errorBox.textContent = "";
         if (button) button.disabled = true;
         try {
-          const result = await cloudClient
-            .from("review_workspaces")
-            .select("id,project_name,ready_for_export,workspace_data")
-            .eq("id", workspaceId)
-            .single();
-          if (result.error) throw result.error;
-          if (result.data.ready_for_export !== true)
-            throw Error("This project is not ready for final package generation.");
-          const reviewPackage = buildPackageFromWorkspaceData(
-            result.data.workspace_data,
-          );
+          const { record, snapshot } = await readCloudWorkspace(workspaceId, {
+            requireReady: true,
+            progress: cloudTransferProgress(false, button),
+          });
+          const reviewPackage = buildPackageFromWorkspaceData(snapshot);
           downloadBlob(reviewPackage.filename, reviewPackage.blob);
           notify(
-            `Final package generated for ${result.data.project_name}. It contains the final reviewed JSON and review report.`,
+            `Final package generated for ${record.project_name}. It contains the final reviewed JSON and review report.`,
             8000,
           );
         } catch (error) {
@@ -8685,7 +8754,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           errorBox.textContent =
             error.message || "Could not generate this project's final package.";
         } finally {
-          if (button) button.disabled = false;
+          if (button) {
+            button.disabled = false;
+            button.textContent = tr("generateFinalPackage");
+          }
         }
       }
       async function toggleCloudTolgeePushStatus(workspaceId, button = null) {
@@ -8757,24 +8829,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         )
           return false;
         setCloudStatus("Opening cloud project…", "syncing");
+        const button = document.querySelector(`[data-cloud-open="${id}"]`);
+        if (button) button.disabled = true;
         try {
-          const result = await cloudClient
-            .from("review_workspaces")
-            .select("id,user_id,workspace_key,workflow_mode,workspace_data,sync_version,updated_at")
-            .eq("id", id)
-            .single();
-          if (result.error) throw result.error;
-          const record = result.data;
-          if (!record.workspace_data?.tolgee || !Array.isArray(record.workspace_data?.rows))
-            throw Error("This cloud workspace does not contain a valid review backup.");
-          clearTimeout(cloudSyncTimer);
-          cloudSyncTimer = null;
-          pendingCloudSnapshot = null;
-          cloudChangeRevision = 0;
-          cloudSyncedRevision = 0;
+          const session = cloudSession;
+          const { record, manifest, snapshot } = await readCloudWorkspace(id, {
+            progress: cloudTransferProgress(false, button),
+          });
+          if (session !== cloudSession) return false;
           cloudHydrating = true;
           configureDoubleCheckMode(false);
-          importBackup(record.workspace_data);
+          importBackup(snapshot);
+          cloudManifest = manifest;
           if (record.workflow_mode === "double_check") configureDoubleCheckMode(true);
           cloudWorkspaceId = record.id;
           cloudWorkspaceKey = record.workspace_key;
@@ -8807,6 +8873,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           setCloudStatus("Cloud open failed", "error");
           notify(`Could not open cloud workspace: ${error.message}`, 9000);
           return false;
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = tr("continueProject");
+          }
         }
       }
       async function openCloudAssignments(workspaceId) {
@@ -8935,6 +9006,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         signInToCloud();
       });
       $("cloudLogout").onclick = signOutOfCloud;
+      $("retryCloudSave").onclick = () => queueCloudSync();
       $("closeCloudAuth").onclick = closeCloudAuthModal;
       [$("cloudProjectsAccount"), $("cloudAdminAccount")].forEach(
         (button) => (button.onclick = openCloudAuthModal),
@@ -9216,6 +9288,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         "q",
         "confidence",
         "sort",
+        "projectPart",
         "pageSize",
         "tagFilter",
       ].forEach((id) =>

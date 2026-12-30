@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="uTranslate" />
     <title>ULearning Translation Review Desk v39</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./styles.css?v=20261223-4" />
+    <link rel="stylesheet" href="./styles.css?v=20261230-1" />
     <link
       id="themeStylesheet"
       rel="stylesheet"
@@ -241,9 +241,10 @@
             aria-label="Show local saving status details"
             >Local saving</span
           >
-          <span id="cloudSyncStatus" class="cloud-status top-cloud-status"
+          <span id="cloudSyncStatus" class="cloud-status top-cloud-status" role="status"
             >Cloud offline</span
           >
+          <button id="retryCloudSave" class="utility" type="button" hidden>Retry save</button>
           <button id="cloudAccountTop" class="utility">Sign in</button>
           <button id="exportTop" class="primary action-export">
             Export final file
@@ -498,6 +499,7 @@
               <option value="confidenceAsc">Lowest confidence first</option>
               <option value="confidenceDesc">Highest confidence first</option>
             </select>
+            <select id="projectPart" aria-label="Project part" hidden></select>
             <select id="pageSize" aria-label="Rows per page">
               <option value="10">10 / page</option>
               <option value="20" selected>20 / page</option>
@@ -1261,6 +1263,7 @@
     <script src="./icu-bundle.js?v=20261221-2"></script>
     <script src="./native-bridge-bundle.js?v=20261221-2"></script>
     <script src="./cloud-sync-bundle.js?v=20261221-2"></script>
-    <script src="./app.js?v=20261225-6"></script>
+    <script src="./workspace-parts.js?v=1"></script>
+    <script src="./app.js?v=20261230-1"></script>
   </body>
 </html>

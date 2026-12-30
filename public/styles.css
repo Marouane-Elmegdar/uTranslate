@@ -3239,6 +3239,15 @@
       .cloud-status.conflict::before { background: #c74343; }
       @keyframes cloud-pulse { to { opacity: 0.3; } }
       .top-cloud-status { max-width: 180px; }
+      .appbar .top-cloud-status {
+        color: inherit;
+        background: rgb(255 255 255 / 10%);
+        border-color: rgb(255 255 255 / 35%);
+      }
+      .appbar .top-cloud-status.syncing::before { background: #ffca58; }
+      .appbar .top-cloud-status.ok::before { background: #68e6a1; }
+      .appbar .top-cloud-status.error::before,
+      .appbar .top-cloud-status.conflict::before { background: #ff9494; }
       .cloud-auth-modal { width: min(460px, calc(100vw - 28px)); }
       .cloud-list-modal { width: min(1240px, 100%); }
       .cloud-field {
