@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="uTranslate" />
     <title>ULearning Translation Review Desk v39</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="stylesheet" href="./styles.css?v=20261230-1" />
+    <link rel="stylesheet" href="./styles.css?v=20261231-2" />
     <link
       id="themeStylesheet"
       rel="stylesheet"
@@ -273,6 +273,9 @@
           <button class="nav nav-all active" data-view="all">
             All strings <span class="count" id="nAll">0</span>
           </button>
+          <button type="button" class="nav" data-view="chinaOnly">
+            China Only <span class="count" id="nChinaOnly">0</span>
+          </button>
           <div class="nav-group-label" id="unchangedGroupLabel">
             Unchanged proposal review
           </div>
@@ -364,7 +367,7 @@
               title="Show proposals still awaiting a decision"
             >
               <label>Pending review</label><strong id="pending">0</strong
-              ><small>Unresolved proposals only</small>
+              ><small id="pendingDetail">Unresolved proposals only</small>
             </div>
             <div
               class="stat clickable"
@@ -393,7 +396,7 @@
               data-stat-view="pending"
               title="Show pending decisions"
             >
-              <label>Decision progress</label><strong id="progress">0%</strong
+              <label id="progressLabel">Decision progress</label><strong id="progress">0%</strong
               ><small id="progressText">0 of 0 proposals decided</small>
             </div>
           </section>
@@ -509,11 +512,18 @@
             <select id="tagFilter" aria-label="Filter by key tag" hidden>
               <option value="">All review tags</option>
               <option value="China Only">China Only</option>
-              <option value="Feature Removed(Pending deletion)">
-                Feature Removed (Pending deletion)
-              </option>
             </select>
           </div>
+          <section id="chinaOnlyPanel" class="china-only-panel" aria-labelledby="chinaOnlyTitle" hidden>
+            <div>
+              <h2 id="chinaOnlyTitle">China Only</h2>
+              <p id="chinaOnlySummary" aria-live="polite"></p>
+            </div>
+            <div class="china-only-actions">
+              <button type="button" id="ignoreChinaOnly">Ignore all</button>
+              <button type="button" class="primary" id="applyChinaOnly">Apply all</button>
+            </div>
+          </section>
           <div class="meta">
             <span id="shown">Import a Tolgee JSON file to begin.</span>
             <div class="pager">
@@ -1024,8 +1034,8 @@
         <div class="modalbody">
           <p id="projectUpdateIntro">
             Compare the open review workspace with a newer full Tolgee JSON.
-            First prepare a translation input, then return with the translated
-            proposal workspace and apply it without losing existing progress.
+            Prepare the translation input to check which keys need proposals.
+            If none do, apply the update with just the full JSON.
           </p>
           <div class="drop">
             <label for="projectUpdateLatestFile">Latest full Tolgee JSON</label>
@@ -1063,7 +1073,7 @@
             Prepare translation input
           </button>
           <button id="applyProjectUpdate" class="primary">
-            Apply translated update
+            Apply update
           </button>
         </div>
       </div>
@@ -1157,7 +1167,11 @@
           </div>
           <p class="cloud-list-intro" id="cloudProjectsIntro">See team progress and continue a project assigned to you.</p>
           <div class="cloud-team-toolbar">
-            <div class="cloud-admin-summary" id="cloudProjectsSummary"></div>
+            <div class="cloud-admin-summary" id="cloudProjectsSummary" aria-live="polite"></div>
+            <label class="cloud-show-pushed">
+              <input id="cloudShowPushed" type="checkbox" aria-controls="cloudProjectsList" />
+              <span id="cloudShowPushedLabel">Show pushed to Tolgee</span>
+            </label>
             <label><span id="cloudProjectsTargetLabel">Target language</span>
               <select id="cloudTargetFilter">
                 <option value="">All target languages</option>
@@ -1210,7 +1224,11 @@
             <p id="cloudAdminHelp">Use <b>Project tools</b> on a project to update it or refresh its tags, screenshot links, and context together.</p>
           </div>
           <div class="cloud-team-toolbar">
-            <div class="cloud-admin-summary" id="cloudAdminSummary"></div>
+            <div class="cloud-admin-summary" id="cloudAdminSummary" aria-live="polite"></div>
+            <label class="cloud-show-pushed">
+              <input id="cloudAdminShowPushed" type="checkbox" aria-controls="cloudAdminList" />
+              <span id="cloudAdminShowPushedLabel">Show pushed to Tolgee</span>
+            </label>
             <label><span id="cloudAdminTargetLabel">Target language</span>
               <select id="cloudAdminTargetFilter">
                 <option value="">All target languages</option>
@@ -1264,6 +1282,6 @@
     <script src="./native-bridge-bundle.js?v=20261221-2"></script>
     <script src="./cloud-sync-bundle.js?v=20261221-2"></script>
     <script src="./workspace-parts.js?v=1"></script>
-    <script src="./app.js?v=20261230-1"></script>
+    <script src="./app.js?v=20261231-2"></script>
   </body>
 </html>

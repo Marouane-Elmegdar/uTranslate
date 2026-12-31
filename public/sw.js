@@ -1,4 +1,4 @@
-const CACHE_NAME = "utranslate-mobile-v24-project-parts";
+const CACHE_NAME = "utranslate-mobile-v28-dashboard-push-filter";
 const SCREENSHOT_CACHE_NAME = "utranslate-tolgee-screenshots-v1";
 const APP_SHELL = [
   "./",

@@ -402,6 +402,9 @@
         padding: 2px 7px;
         border-radius: 20px;
       }
+      #nChinaOnly.is-reviewed::before {
+        content: "✓ ";
+      }
       .nav-group-label {
         display: flex;
         align-items: center;
@@ -591,6 +594,38 @@
       }
       .toggle input {
         accent-color: var(--blue);
+      }
+      .china-only-panel:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 18px;
+        margin: 10px 0;
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-inline-start: 4px solid var(--blue);
+        border-radius: 12px;
+        background: var(--white);
+        color: var(--ink);
+      }
+      .china-only-panel > :first-child {
+        flex: 1 1 360px;
+      }
+      .china-only-panel h2 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .china-only-panel p {
+        margin: 3px 0 0;
+        font-size: 13px;
+      }
+      .china-only-actions {
+        display: flex;
+        gap: 8px;
+      }
+      .china-only-panel.is-empty:not([hidden]) ~ .meta {
+        display: none;
       }
       .meta {
         display: flex;
@@ -3357,10 +3392,10 @@
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
+        margin-inline-end: auto;
       }
       .cloud-team-toolbar {
         display: flex;
-        justify-content: space-between;
         align-items: end;
         flex-wrap: wrap;
         gap: 12px;
@@ -3372,6 +3407,28 @@
         color: var(--muted);
         font-size: 12px;
         font-weight: 800;
+      }
+      .cloud-team-toolbar .cloud-show-pushed {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 36px;
+        color: var(--ink);
+        cursor: pointer;
+      }
+      .cloud-show-pushed input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        padding: 0;
+        accent-color: var(--blue);
+        cursor: pointer;
+      }
+      @media (max-width: 1240px) {
+        .cloud-admin-summary { flex-basis: 100%; }
+      }
+      @media (max-width: 700px) {
+        .cloud-team-toolbar .cloud-show-pushed { flex-basis: 100%; }
       }
       .cloud-team-toolbar select {
         min-width: 190px;

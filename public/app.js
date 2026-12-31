@@ -26,10 +26,12 @@
         "palette-6",
         "palette-7",
       ]);
-      const REVIEW_TAGS = [
-        "China Only",
-        "Feature Removed(Pending deletion)",
-      ];
+      const CHINA_ONLY_TAG = "China Only";
+      const FEATURE_REMOVED_TAG = "Feature Removed(Pending deletion)";
+      const REVIEW_TAGS = [CHINA_ONLY_TAG];
+      const REGULAR_PROPOSAL_VIEWS = new Set([
+        "pending", "unchanged", "checkedUnchanged", "needs",
+      ]);
       function isAdminUser() {
         return cloudRole === "admin";
       }
@@ -42,24 +44,42 @@
           (tag) => normalizedTagName(tag.name) === wanted,
         );
       }
-      function rowHasRestrictedReviewTag(row) {
-        return REVIEW_TAGS.some((tag) => rowHasReviewTag(row, tag));
+      // Pending deletion is a pass-through, even for admins and China Only.
+      // Match the whole tag, with or without the space before the parenthesis.
+      function isPendingDeletion(row) {
+        const tags = row?.tags ?? row?.keyTags;
+        return Array.isArray(tags) && tags.some((tag) =>
+          normalizedTagName(typeof tag === "string" ? tag : tag?.name)
+            .replace(/\s+\(/, "(") === FEATURE_REMOVED_TAG.toLowerCase(),
+        );
       }
-      function rowHiddenForCurrentRole(row) {
-        return !isAdminUser() && rowHasRestrictedReviewTag(row);
+      function isReviewableRow(row) {
+        return !isDeletedAfterUpdate(row) && !isPendingDeletion(row);
       }
-      function workspaceTagNames() {
+      function isReviewArchiveRow(row) {
+        return isDeletedAfterUpdate(row) && !isPendingDeletion(row);
+      }
+      function isChinaOnlyRow(row) {
+        return isReviewableRow(row) && rowHasReviewTag(row, CHINA_ONLY_TAG);
+      }
+      function selectedReviewTag() {
+        return isAdminUser() && currentView !== "chinaOnly" ? $("tagFilter").value : "";
+      }
+      function workspaceTagNames(reviewRows = rows.filter(isReviewableRow)) {
         return [
           ...new Set(
-            rows.flatMap((row) => normalizeKeyTags(row?.tags).map((tag) => tag.name)),
+            reviewRows.flatMap((row) => normalizeKeyTags(row?.tags).map((tag) => tag.name)),
           ),
         ].sort((a, b) => a.localeCompare(b));
       }
-      function refreshTagFilterOptions() {
+      function refreshTagFilterOptions(reviewRows) {
         const select = $("tagFilter");
         if (!select) return;
         const previous = select.value;
-        const names = workspaceTagNames();
+        const names = workspaceTagNames(reviewRows).filter((name) =>
+          doubleCheckMode || !REGULAR_PROPOSAL_VIEWS.has(currentView) ||
+          normalizedTagName(name) !== normalizedTagName(CHINA_ONLY_TAG),
+        );
         select.innerHTML = "";
         const all = document.createElement("option");
         all.value = "";
@@ -74,10 +94,10 @@
         });
         if (names.includes(previous)) select.value = previous;
         else select.value = "";
-        select.hidden = !isAdminUser();
+        select.hidden = !isAdminUser() || currentView === "chinaOnly";
       }
       function cardTagNamesForCurrentUI() {
-        const selected = $("tagFilter")?.value || "";
+        const selected = selectedReviewTag();
         return selected ? [selected] : REVIEW_TAGS;
       }
       function applyTheme(value, persist = true) {
@@ -618,6 +638,25 @@
         });
         return normalized;
       }
+      // Some older workspaces only copied tags into the original import.
+      // Recover the exclusion by key ID without changing the saved source.
+      function workspaceRowsWithTags(data) {
+        const source = data.originalTolgeeJson?.translations ?? data.tolgee?.translations;
+        if (!Array.isArray(source)) return data.rows;
+        const excluded = new Map();
+        for (const entry of source) {
+          if (entry?.key_id != null && isPendingDeletion(entry))
+            excluded.set(String(entry.key_id), entry);
+        }
+        if (!excluded.size) return data.rows;
+        return data.rows.map((row) => {
+          const entry = excluded.get(String(row.key_id));
+          if (!entry || isPendingDeletion(row) || isDeletedAfterUpdate(row)) return row;
+          return { ...row, tags: normalizeKeyTags([
+            ...(entry.tags ?? entry.keyTags), ...normalizeKeyTags(row.tags ?? row.keyTags),
+          ]) };
+        });
+      }
       function normalizePersistedRow(row) {
         if (!row || typeof row !== "object") return row;
         const hasCurrentHumanEdit = row.decision === "edited";
@@ -755,6 +794,10 @@
           chooseFolder: "Choose saving folder",
           continueBrowser: "Continue with browser autosave instead",
           navTitle: "Review views",
+          chinaOnly: "China Only",
+          ignoreChinaOnly: "Ignore all",
+          applyChinaOnly: "Apply all",
+          keepExisting: "Keep existing",
           needs: "Needs review",
           pending: "Pending review",
           accepted: "Accepted / edited",
@@ -853,6 +896,7 @@
           showScreenshot: "Show screenshot",
           screenshots: "Entry screenshots",
           noStrings: "No strings match this view",
+          noReviewKeys: "No keys require review.",
           tryFilter: "Try another filter or search term.",
           noSourceLoaded: "Import the Tolgee JSON to begin.",
           reviewIntro:
@@ -914,13 +958,18 @@
           readyForExport: "Ready for export",
           notReadyForExport: "Not ready for export",
           pushedToTolgee: "Pushed to Tolgee",
+          showPushed: "Show pushed to Tolgee",
+          allMatchingPushed: "All matching projects have been pushed to Tolgee. Select “Show pushed to Tolgee” to see them.",
           markPushedToTolgee: "Mark as pushed to Tolgee",
           clearPushedToTolgee: "Clear pushed-to-Tolgee status",
           loadingCloudProjects: "Loading cloud projects…",
           noMatchingProjects: "No matching synchronized projects.",
+          projectSummary: "project",
           projectsLabel: "projects",
+          reviewerSummary: "reviewer",
           reviewersSummary: "reviewers",
           readySummary: "ready for export",
+          pushedSummary: "pushed to Tolgee",
           overallProgress: "overall review progress",
           you: "You",
           anotherReviewer: "Another reviewer",
@@ -953,6 +1002,10 @@
           chooseFolder: "选择保存文件夹",
           continueBrowser: "改用浏览器自动保存",
           navTitle: "审核视图",
+          chinaOnly: "仅限中国",
+          ignoreChinaOnly: "全部忽略",
+          applyChinaOnly: "全部应用",
+          keepExisting: "保留现有译文",
           needs: "需要关注",
           pending: "待审核",
           accepted: "已接受 / 已编辑",
@@ -1051,6 +1104,7 @@
           showScreenshot: "查看截图",
           screenshots: "条目截图",
           noStrings: "此视图没有匹配的字符串",
+          noReviewKeys: "没有需要审核的条目。",
           tryFilter: "请尝试其他筛选条件或搜索词。",
           noSourceLoaded: "请先导入 Tolgee JSON。",
           reviewIntro:
@@ -1111,13 +1165,18 @@
           readyForExport: "可导出",
           notReadyForExport: "尚不可导出",
           pushedToTolgee: "已推送至 Tolgee",
+          showPushed: "显示已推送至 Tolgee 的项目",
+          allMatchingPushed: "符合筛选条件的项目均已推送至 Tolgee。勾选“显示已推送至 Tolgee 的项目”即可查看。",
           markPushedToTolgee: "标记为已推送至 Tolgee",
           clearPushedToTolgee: "清除已推送至 Tolgee 标记",
           loadingCloudProjects: "正在加载云端项目…",
           noMatchingProjects: "没有符合筛选条件的同步项目。",
+          projectSummary: "个项目",
           projectsLabel: "个项目",
+          reviewerSummary: "名审核员",
           reviewersSummary: "名审核员",
           readySummary: "个可导出",
+          pushedSummary: "个已推送至 Tolgee",
           overallProgress: "总体审核进度",
           you: "你",
           anotherReviewer: "其他审核员",
@@ -1207,6 +1266,7 @@
         text("cloudProjectsIntro", "teamProjectsIntro");
         text("cloudProjectsTargetLabel", "targetLanguage");
         text("cloudProjectsReviewerLabel", "reviewer");
+        text("cloudShowPushedLabel", "showPushed");
         text("cloudAdminTitle", "adminDashboard");
         text("adminUploadProject", "addNewProject");
         text("cloudAdminLegacyImport", "legacyTwoFileImport");
@@ -1218,6 +1278,7 @@
         text("cloudAdminHelp", "adminProjectsHelp");
         text("cloudAdminTargetLabel", "targetLanguage");
         text("cloudAdminReviewerLabel", "reviewer");
+        text("cloudAdminShowPushedLabel", "showPushed");
         if ($("cloudAccountRole"))
           $("cloudAccountRole").textContent =
             cloudRole === "admin" ? tr("adminRole") : tr("reviewerRole");
@@ -1273,6 +1334,7 @@
             $(id).options[0].textContent = tr("allReviewers");
         });
         const navMap = {
+          chinaOnly: "chinaOnly",
           needs: "needs",
           pending: "pending",
           accepted: "accepted",
@@ -1295,6 +1357,9 @@
           b.childNodes[0].textContent = tr(key) + " ";
         });
         text("navTitle", "navTitle");
+        text("chinaOnlyTitle", "chinaOnly");
+        text("ignoreChinaOnly", "ignoreChinaOnly");
+        text("applyChinaOnly", "applyChinaOnly");
         text("unchangedGroupLabel", "unchangedGroup");
         text("changedGroupLabel", "changedGroup");
         text("attentionGroupLabel", "attentionGroup");
@@ -1323,9 +1388,6 @@
           statSmalls[0].textContent = zh
             ? "来自 Tolgee 导出"
             : "From Tolgee export";
-          statSmalls[1].textContent = zh
-            ? "仅统计未决定的提案"
-            : "Unresolved proposals only";
           statSmalls[2].textContent = zh
             ? "将使用选定的目标译文"
             : "Will use selected target translation";
@@ -1924,6 +1986,9 @@
         cloudChangeRevision = 0;
         cloudSyncedRevision = 0;
         $("projectPart").value = "";
+        $("tagFilter").value = "";
+        $("confidence").value = "any";
+        $("q").value = "";
       }
       function cloudTransferProgress(uploading, element = null) {
         const zh = languageConfig.toolLanguage === "zh";
@@ -1939,11 +2004,11 @@
         // from a new manifest, never combine two versions of a project.
         for (let attempt = 0; ; attempt++) {
           const result = await cloudClient.from("review_workspaces")
-            .select("id,user_id,workspace_key,project_name,workflow_mode,workspace_data,sync_version,updated_at,ready_for_export")
+            .select("id,user_id,workspace_key,project_name,workflow_mode,workspace_data,sync_version,updated_at,ready_for_export,total_entries")
             .eq("id", id).single();
           if (result.error) throw result.error;
           const record = result.data;
-          if (requireReady && record.ready_for_export !== true)
+          if (requireReady && record.ready_for_export !== true && record.total_entries !== 0)
             throw Error("This project is not ready for final package generation.");
           const manifest = workspaceParts.isManifest(record.workspace_data) ? record.workspace_data : null;
           if (skipVersion != null && String(skipVersion) === String(record.sync_version))
@@ -1952,6 +2017,13 @@
             const snapshot = await workspaceParts.read(cloudClient, record, progress);
             if (!snapshot?.tolgee || !Array.isArray(snapshot.rows))
               throw Error("This cloud project does not contain a valid review backup.");
+            // A zero denominator may not set ready_for_export. Verify that
+            // there really are imported entries and every one is excluded.
+            if (requireReady && record.total_entries === 0) {
+              const imported = workspaceRowsWithTags(snapshot).filter((row) => !isDeletedAfterUpdate(row));
+              if (!imported.length || !imported.every(isPendingDeletion))
+                throw Error("Reopen this project to check its review totals before exporting.");
+            }
             return { record, manifest, snapshot };
           } catch (error) {
             if (!manifest || attempt > 0) throw error;
@@ -1972,7 +2044,7 @@
         // reviewer saved last and what part or role filter they were using.
         const normalizedRows = (Array.isArray(sourceRows) ? sourceRows : [])
           .map(normalizePersistedRow)
-          .filter((row) => !isDeletedAfterUpdate(row));
+          .filter(isReviewableRow);
         const total = normalizedRows.length;
         const unable = normalizedRows.filter(
           (row) => row?.unable_to_translate === true,
@@ -2002,6 +2074,25 @@
           unable_to_translate_entries: unable,
           unchecked_unchanged_entries: unchecked,
         };
+      }
+      async function refreshExcludedKeyProgress(record, snapshot) {
+        // Pre-update projects can be complete without any further decisions.
+        // Repair only their saved counters once, without staging or replacing
+        // the workspace. Use the returned version for subsequent edits.
+        if (record.total_entries == null || record.sync_version == null) return;
+        const source = workspaceRowsWithTags(snapshot);
+        if (!source.some(isPendingDeletion) ||
+            Number(record.total_entries) === source.filter(isReviewableRow).length) return;
+        const progress = workspaceProgressSummaryForRows(source, record.workflow_mode === "double_check");
+        const { data, error } = await cloudClient.from("review_workspaces")
+          .update(progress)
+          .eq("id", record.id)
+          .eq("sync_version", record.sync_version)
+          .select("sync_version,updated_at")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw Error("This project changed while opening. Reopen it to load the latest progress.");
+        Object.assign(record, progress, data);
       }
       function setCloudStatus(message, kind = "") {
         $("retryCloudSave").hidden = kind !== "error" || !cloudWorkspaceNeedsSync();
@@ -2051,6 +2142,8 @@
         if (previousUserId !== (cloudUser?.id || null)) {
           resetCloudSession();
           teamReviewerFilterInitialized = false;
+          $("cloudShowPushed").checked = false;
+          $("cloudAdminShowPushed").checked = false;
         }
         cloudProfile = null;
         cloudRole = "reviewer";
@@ -2664,9 +2757,9 @@
       }
       /* Review decisions and final-value resolution. */
       function statusOf(r) {
-        if (r.decision && r.decision !== "pending") return r.decision;
-        if (hasProposal(r) && r.proposal !== r.english) return "pending";
-        return "unchanged";
+        if (["accepted", "rejected", "edited"].includes(r.decision)) return r.decision;
+        // Missing proposals also need a decision before the project can be exported.
+        return isUnchangedProposal(r) ? "unchanged" : "pending";
       }
       function finalEnglish(r) {
         const s = statusOf(r);
@@ -2691,12 +2784,8 @@
       function isDeletedAfterUpdate(r) {
         return r?._deletedAfterUpdate === true;
       }
-      function proposalDecided(r) {
-        return (
-          !hasAttentionState(r) &&
-          differs(r) &&
-          ["accepted", "rejected", "edited"].includes(statusOf(r))
-        );
+      function isPendingReview(r) {
+        return !hasAttentionState(r) && statusOf(r) === "pending";
       }
       function scoreBand(r) {
         if (!Number.isFinite(r.confidence)) return "none";
@@ -3001,6 +3090,7 @@
             );
             continue;
           }
+          if (!isReviewableRow(r)) continue;
           if (r._proposalImported) {
             dupes.push(`${r.namespace ? `${r.namespace}.` : ""}${r.key}`);
             continue;
@@ -3048,8 +3138,7 @@
       function sameArray(a, b) {
         return JSON.stringify(a) === JSON.stringify(b);
       }
-      function checkPlaceholders(r) {
-        const proposalIcu = validateIcuTranslation(r, r.proposal);
+      function checkPlaceholders(r, proposalIcu = validateIcuTranslation(r, r.proposal)) {
         const existingHasIcu = looksLikeIcuRule(r.english);
         if (existingHasIcu && !proposalIcu.isIcu) {
           r.icuProposal = true;
@@ -3073,32 +3162,29 @@
       }
       function setView(v) {
         pageByView[currentView] = page;
+        if (v === "chinaOnly" && currentView !== v) {
+          $("q").value = "";
+          $("confidence").value = "any";
+        }
         currentView = v;
         page = Math.max(1, Number(pageByView[currentView]) || 1);
-        document
-          .querySelectorAll(".nav[data-view]")
-          .forEach((b) => b.classList.toggle("active", b.dataset.view === v));
         render();
       }
-      // A review part is a fixed range in source order, before filtering or
-      // sorting. Only the desk is scoped. Sync, backup and export use all rows.
-      function projectPartRows() {
+      // Split only reviewable keys. Their original indices stay intact for export.
+      function projectPartRows(reviewRows = rows.filter(isReviewableRow)) {
         const part = Number($("projectPart").value);
-        if (!part || currentView === "deleted") return rows;
-        return rows.slice((part - 1) * REVIEW_PART_SIZE, part * REVIEW_PART_SIZE);
+        if (!part || currentView === "deleted" || currentView === "chinaOnly") return reviewRows;
+        return reviewRows.slice((part - 1) * REVIEW_PART_SIZE, part * REVIEW_PART_SIZE);
       }
-      function refreshProjectParts() {
+      function refreshProjectParts(reviewRows) {
         const select = $("projectPart");
         const zh = languageConfig.toolLanguage === "zh";
         const previous = select.value;
         const size = REVIEW_PART_SIZE;
         const options = [];
         let total = 0, completed = 0;
-        for (let i = 0; i < rows.length; i += size) {
-          const partRows = rows.slice(i, i + size).filter(
-            (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
-          );
-          if (!partRows.length) continue;
+        for (let i = 0; i < reviewRows.length; i += size) {
+          const partRows = reviewRows.slice(i, i + size);
           const done = partRows.filter((r) => doubleCheckMode
             ? r.doubleChecked && !hasAttentionState(r) : hasReviewDecision(r)).length;
           completed += done;
@@ -3107,7 +3193,7 @@
           const label = zh ? `第 ${number} 部分` : `Part ${number}`;
           options.push(new Option(`${label} · ${done}/${partRows.length}${done === partRows.length ? " ✓" : ""}`, String(number)));
         }
-        select.hidden = options.length < 2 || currentView === "deleted";
+        select.hidden = options.length < 2 || currentView === "deleted" || currentView === "chinaOnly";
         select.setAttribute("aria-label", zh ? "项目分段" : "Project part");
         select.title = zh
           ? "按原始顺序分段审核，导出时包含所有部分。"
@@ -3295,9 +3381,7 @@
         );
       }
       function isUnchangedProposal(r) {
-        return (
-          r._proposalImported && hasProposal(r) && r.proposal === r.english
-        );
+        return hasProposal(r) && r.proposal === r.english;
       }
       function isCheckedUnchangedProposal(r) {
         return (
@@ -3307,21 +3391,16 @@
         );
       }
       function isUncheckedUnchangedProposal(r) {
-        return (
-          isUnchangedProposal(r) &&
-          !hasAttentionState(r) &&
-          !isCheckedUnchangedProposal(r)
-        );
+        return !hasAttentionState(r) && statusOf(r) === "unchanged";
       }
       function doubleCheckFinalValue(r) {
         return finalEnglish(r);
       }
-      function doubleCheckVisibleRows() {
+      function doubleCheckVisibleRows(activeRows = projectPartRows()) {
         const q = $("q").value.trim().toLowerCase();
         const scopes = selectedSearchScopes();
-        return projectPartRows().filter((r) => {
-          if (isDeletedAfterUpdate(r) || rowHiddenForCurrentRole(r)) return false;
-          const selectedTag = $("tagFilter")?.value || "";
+        return activeRows.filter((r) => {
+          const selectedTag = selectedReviewTag();
           if (selectedTag && !rowHasReviewTag(r, selectedTag)) return false;
           if (currentView === "untranslatable" && !r.unable_to_translate) return false;
           if (currentView === "doubleToCheck" && (r.doubleChecked || hasAttentionState(r))) return false;
@@ -3400,10 +3479,9 @@
           if (!button.dataset.normalView) button.dataset.normalView = button.dataset.view;
           const normalView = button.classList.contains("nav-all") ? "all" : button.dataset.normalView;
           if (!doubleCheckMode) {
-            const normalLabels = { all: "All strings", unchanged: "Unchanged proposals", checkedUnchanged: "Checked unchanged proposals", pending: "Pending review", accepted: "Accepted / edited", rejected: "Rejected", clarification: "Needs human clarification", untranslatable: "Unable to translate", deleted: "Deleted after update" };
             button.dataset.view = normalView;
             button.classList.remove("hidden");
-            button.childNodes[0].textContent = `${languageConfig.toolLanguage === "zh" ? ({ all: "全部字符串", unchanged: "未更改提案", checkedUnchanged: "已检查的未更改提案", pending: "待审核", accepted: "已接受 / 已编辑", rejected: "已拒绝", clarification: "需要人工澄清", untranslatable: "无法翻译", deleted: "更新后已删除" }[normalView] || normalLabels[normalView]) : normalLabels[normalView]} `;
+            button.childNodes[0].textContent = tr(normalView === "deleted" ? "deletedAfterUpdate" : normalView) + " ";
             return;
           }
           const key = normalView === "untranslatable"
@@ -3412,7 +3490,10 @@
               ? "accepted"
               : normalView;
           const item = labels[key];
-          if (!item) return;
+          if (!item) {
+            button.classList.add("hidden");
+            return;
+          }
           button.dataset.doubleKey = key;
           button.dataset.view = doubleCheckMode ? item[2] : normalView;
           const doubleVisible = ["all", "pending", "accepted", "untranslatable"].includes(normalView);
@@ -3430,10 +3511,7 @@
           $("notice").textContent = languageConfig.toolLanguage === "zh" ? "双重复核模式：只核对备份中的原始译文和最终译文。" : "Double-check mode: compare only the backup's original and final translations.";
         }
       }
-      function renderDoubleCheck() {
-        const activeRows = projectPartRows().filter(
-          (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
-        );
+      function renderDoubleCheck(activeRows = projectPartRows()) {
         const all = activeRows.length;
         const toCheck = activeRows.filter((r) => !r.doubleChecked && !hasAttentionState(r)).length;
         const checked = activeRows.filter((r) => r.doubleChecked && !hasAttentionState(r)).length;
@@ -3454,7 +3532,7 @@
           if (count) count.textContent = String(counts[button.dataset.view] ?? 0);
           button.classList.toggle("active", button.dataset.view === currentView);
         });
-        const arr = doubleCheckVisibleRows();
+        const arr = doubleCheckVisibleRows(activeRows);
         const size = Number($("pageSize").value) || 20;
         const pages = Math.max(1, Math.ceil(arr.length / size));
         page = Math.max(1, Math.min(page, pages));
@@ -3495,67 +3573,57 @@
         if ($("mobileProgressLine"))
           $("mobileProgressLine").style.width = `${safePercent}%`;
       }
-      function visibleRows() {
+      function awaitingChinaOnlyDecision(row) {
+        return !hasAttentionState(row) && !hasReviewDecision(row);
+      }
+      // The China Only inbox spans the whole project. Once reviewed, its keys
+      // join Accepted or Rejected in their original project part.
+      function reviewDeskRows(reviewRows = rows.filter(isReviewableRow)) {
+        const activeRows = projectPartRows(reviewRows);
+        const deletedRows = rows.filter(isReviewArchiveRow);
+        const chinaOnlyRows = reviewRows.filter((row) => rowHasReviewTag(row, CHINA_ONLY_TAG));
+        const chinaOnly = new Set(chinaOnlyRows);
+        const proposalRows = activeRows.filter((row) => !chinaOnly.has(row));
+        const decisionRows = activeRows.filter((row) =>
+          !hasAttentionState(row) &&
+          (chinaOnly.has(row) || !isUnchangedProposal(row) || statusOf(row) === "rejected"),
+        );
+        const queues = {
+          chinaOnly: chinaOnlyRows.filter(awaitingChinaOnlyDecision),
+          pending: proposalRows.filter(isPendingReview),
+          unchanged: proposalRows.filter(isUncheckedUnchangedProposal),
+          checkedUnchanged: proposalRows.filter(isCheckedUnchangedProposal),
+          accepted: decisionRows.filter((row) => ["accepted", "edited"].includes(statusOf(row))),
+          rejected: decisionRows.filter((row) => statusOf(row) === "rejected"),
+          clarification: activeRows.filter((row) => row.clarification_needed && !row.unable_to_translate),
+          untranslatable: activeRows.filter((row) => row.unable_to_translate),
+        };
+        return { activeRows, deletedRows, chinaOnlyRows, proposalRows, decisionRows, queues };
+      }
+      function visibleRows(scope = reviewDeskRows()) {
+        if (currentView === "deleted") return scope.deletedRows;
+        const source = Object.hasOwn(scope.queues, currentView)
+          ? scope.queues[currentView]
+          : currentView === "needs" ? scope.proposalRows : scope.activeRows;
         let q = $("q").value.trim().toLowerCase(),
           searchScopes = selectedSearchScopes(),
           c = $("confidence").value,
-          selectedTag = $("tagFilter")?.value || "";
-        let arr = projectPartRows().filter((r) => {
-          const deleted = isDeletedAfterUpdate(r);
-          if (currentView === "deleted") return deleted && !rowHiddenForCurrentRole(r);
-          if (deleted || rowHiddenForCurrentRole(r)) return false;
+          selectedTag = selectedReviewTag();
+        let arr = source.filter((r) => {
           if (selectedTag && !rowHasReviewTag(r, selectedTag)) return false;
-          let s = statusOf(r);
-          const decided = ["accepted", "rejected", "edited"].includes(s);
-          const attention = hasAttentionState(r);
           if (
             currentView === "needs" &&
-            (attention ||
-              decided ||
+            (hasAttentionState(r) ||
+              hasReviewDecision(r) ||
               !(
-                (differs(r) && s === "pending") ||
-                r.clarification_needed ||
+                differs(r) ||
                 r.placeholderMismatch ||
                 r.proposalSourceMismatch ||
                 r.proposalExistingMismatch
               ))
           )
             return false;
-          if (
-            currentView === "pending" &&
-            (!differs(r) || s !== "pending" || attention)
-          )
-            return false;
-          if (
-            currentView === "accepted" &&
-            (!["accepted", "edited"].includes(s) ||
-              isUnchangedProposal(r) ||
-              attention)
-          )
-            return false;
-          if (
-            currentView === "rejected" &&
-            (s !== "rejected" || attention)
-          )
-            return false;
-          if (
-            currentView === "unchanged" &&
-            !isUncheckedUnchangedProposal(r)
-          )
-            return false;
-          if (
-            currentView === "checkedUnchanged" &&
-            (!isCheckedUnchangedProposal(r) || attention)
-          )
-            return false;
           if (currentView === "reviewed" && !hasReviewDecision(r)) return false;
-          if (
-            currentView === "clarification" &&
-            (!r.clarification_needed || r.unable_to_translate)
-          )
-            return false;
-          if (currentView === "untranslatable" && !r.unable_to_translate)
-            return false;
           if (c !== "any" && scoreBand(r) !== c) return false;
           if (q) {
             const searchable = {
@@ -3601,58 +3669,54 @@
         return arr;
       }
       function render() {
-        refreshTagFilterOptions();
-        refreshProjectParts();
+        const reviewRows = rows.filter(isReviewableRow);
+        refreshTagFilterOptions(reviewRows);
+        refreshProjectParts(reviewRows);
+        const zh = languageConfig.toolLanguage === "zh";
+        $("chinaOnlyPanel").hidden = doubleCheckMode || currentView !== "chinaOnly";
         if (doubleCheckMode) {
-          renderDoubleCheck();
+          renderDoubleCheck(projectPartRows(reviewRows));
           return;
         }
-        const activeRows = projectPartRows().filter(
-          (r) => !isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
+        document.querySelectorAll(".nav[data-view]").forEach((button) =>
+          button.classList.toggle("active", button.dataset.view === currentView),
         );
-        const deletedRows = rows.filter(
-          (r) => isDeletedAfterUpdate(r) && !rowHiddenForCurrentRole(r),
-        );
-        const decisions = activeRows.filter(proposalDecided).length,
-          has = activeRows.filter(differs).length,
-          pending = activeRows.filter(
-            (r) =>
-              statusOf(r) === "pending" &&
-              differs(r) &&
-              !hasAttentionState(r),
-          ).length,
-          approved = activeRows.filter((r) =>
-            !hasAttentionState(r) &&
-            ["accepted", "edited"].includes(statusOf(r)),
-          ).length,
-          acceptedQueue = activeRows.filter(
-            (r) =>
-              ["accepted", "edited"].includes(statusOf(r)) &&
-              !isUnchangedProposal(r) &&
-              !hasAttentionState(r),
-          ).length,
-          rejected = activeRows.filter(
-            (r) => !hasAttentionState(r) && statusOf(r) === "rejected",
-          ).length,
-          rejectedQueue = activeRows.filter(
-            (r) => statusOf(r) === "rejected" && !hasAttentionState(r),
-          ).length,
-          reviewed = activeRows.filter(hasReviewDecision).length;
+        const scope = reviewDeskRows(reviewRows);
+        const { activeRows, deletedRows, chinaOnlyRows, proposalRows, decisionRows, queues } = scope;
+        const chinaReviewed = chinaOnlyRows.filter(hasReviewDecision).length;
+        $("nChinaOnly").textContent = queues.chinaOnly.length;
+        $("nChinaOnly").classList.toggle("is-reviewed", chinaReviewed > 0 && chinaReviewed === chinaOnlyRows.length);
+        $("nChinaOnly").title = zh
+          ? `全部分段中已审核 ${chinaReviewed} / ${chinaOnlyRows.length} 条`
+          : `${chinaReviewed} of ${chinaOnlyRows.length} reviewed across all parts`;
+        if (currentView === "chinaOnly") renderChinaOnlyPanel(chinaOnlyRows, queues.chinaOnly);
+        const pending = queues.pending;
+        const reviewed = activeRows.filter(hasReviewDecision).length;
         $("total").textContent = activeRows.length;
-        $("pending").textContent = pending;
-        $("approved").textContent = approved;
-        $("rejected").textContent = rejected;
+        $("pending").textContent = pending.length;
+        const missing = pending.filter((r) => !hasProposal(r)).length;
+        $("pendingDetail").textContent = missing
+          ? zh ? `其中 ${missing} 条没有提案` : `${missing} without a proposal`
+          : zh ? "仅统计未决定的提案" : "Unresolved proposals only";
+        $("progressLabel").textContent = currentView === "chinaOnly"
+          ? zh ? "仅限中国审核进度" : "China Only progress"
+          : tr("progress");
+        $("approved").textContent = queues.accepted.length + queues.checkedUnchanged.length;
+        $("rejected").textContent = queues.rejected.length;
         let pool = [],
           done = 0,
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已审核" : "reviewed";
-        if (currentView === "pending") {
-          pool = activeRows.filter((r) => differs(r) && !hasAttentionState(r));
-          done = pool.filter(proposalDecided).length;
+        if (currentView === "chinaOnly") {
+          pool = chinaOnlyRows;
+          done = chinaReviewed;
+        } else if (currentView === "pending") {
+          pool = proposalRows.filter((r) => !isUnchangedProposal(r) && !hasAttentionState(r));
+          done = pool.filter(hasReviewDecision).length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已决定" : "decided";
         } else if (currentView === "unchanged") {
-          pool = activeRows.filter(
+          pool = proposalRows.filter(
             (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter((r) =>
@@ -3663,7 +3727,7 @@
               ? "已接受或编辑"
               : "accepted or edited";
         } else if (currentView === "checkedUnchanged") {
-          pool = activeRows.filter(
+          pool = proposalRows.filter(
             (r) => isUnchangedProposal(r) && !hasAttentionState(r),
           );
           done = pool.filter(isCheckedUnchangedProposal).length;
@@ -3672,26 +3736,19 @@
               ? "已检查"
               : "checked";
         } else if (currentView === "accepted") {
-          pool = activeRows.filter(
-            (r) =>
-              differs(r) &&
-              !isUnchangedProposal(r) &&
-              !hasAttentionState(r),
-          );
-          done = pool.filter((r) =>
-            ["accepted", "edited"].includes(statusOf(r)),
-          ).length;
+          pool = decisionRows;
+          done = queues.accepted.length;
           progressVerb =
             languageConfig.toolLanguage === "zh"
               ? "已接受或编辑"
               : "accepted or edited";
         } else if (currentView === "rejected") {
-          pool = activeRows.filter((r) => differs(r) && !hasAttentionState(r));
-          done = pool.filter((r) => statusOf(r) === "rejected").length;
+          pool = decisionRows;
+          done = queues.rejected.length;
           progressVerb =
             languageConfig.toolLanguage === "zh" ? "已拒绝" : "rejected";
         } else if (currentView === "needs") {
-          pool = activeRows.filter(
+          pool = proposalRows.filter(
             (r) =>
               !hasAttentionState(r) &&
               (differs(r) ||
@@ -3702,12 +3759,10 @@
           );
           done = pool.filter(hasReviewDecision).length;
         } else if (currentView === "clarification") {
-          pool = activeRows.filter(
-            (r) => r.clarification_needed && !r.unable_to_translate,
-          );
+          pool = queues.clarification;
           done = 0;
         } else if (currentView === "untranslatable") {
-          pool = activeRows.filter((r) => r.unable_to_translate);
+          pool = queues.untranslatable;
           done = 0;
         } else if (currentView === "deleted") {
           pool = deletedRows;
@@ -3719,7 +3774,7 @@
           done = reviewed;
         }
         const percent = pool.length
-          ? Math.round((done / pool.length) * 100)
+          ? Math.min(done === pool.length ? 100 : 99, Math.round((done / pool.length) * 100))
           : 0;
         $("progress").textContent = percent + "%";
         const progressStat = document.querySelector(".progress-stat");
@@ -3735,27 +3790,17 @@
             ? `${done} / ${pool.length} 条${progressVerb}`
             : `${done} of ${pool.length} ${progressVerb}`,
         );
-        $("nPending").textContent = pending;
-        $("nApproved").textContent = acceptedQueue;
-        $("nRejected").textContent = rejectedQueue;
-        const uncheckedUnchangedCount = activeRows.filter(
-          isUncheckedUnchangedProposal,
-        ).length;
-        const checkedUnchangedCount = activeRows.filter(
-          (r) => isCheckedUnchangedProposal(r) && !hasAttentionState(r),
-        ).length;
-        $("nUnchanged").textContent = uncheckedUnchangedCount;
-        $("nCheckedUnchanged").textContent = checkedUnchangedCount;
+        $("nPending").textContent = pending.length;
+        $("nApproved").textContent = queues.accepted.length;
+        $("nRejected").textContent = queues.rejected.length;
+        $("nUnchanged").textContent = queues.unchanged.length;
+        $("nCheckedUnchanged").textContent = queues.checkedUnchanged.length;
         if ($("nReviewed")) $("nReviewed").textContent = reviewed;
-        $("nClarification").textContent = activeRows.filter(
-          (r) => r.clarification_needed && !r.unable_to_translate,
-        ).length;
-        $("nUntranslatable").textContent = activeRows.filter(
-          (r) => r.unable_to_translate,
-        ).length;
+        $("nClarification").textContent = queues.clarification.length;
+        $("nUntranslatable").textContent = queues.untranslatable.length;
         $("nAll").textContent = activeRows.length;
         if ($("nDeleted")) $("nDeleted").textContent = deletedRows.length;
-        const arr = visibleRows(),
+        const arr = visibleRows(scope),
           size = Number($("pageSize").value) || 20,
           pages = Math.max(1, Math.ceil(arr.length / size));
         page = Math.max(1, Math.min(page, pages));
@@ -3791,11 +3836,17 @@
         ["nextPage", "nextBottom", "lastPage"].forEach(
           (id) => ($(id).disabled = page >= pages || !arr.length),
         );
-        $("list").innerHTML = chunk.length
-          ? chunk.map(cardHTML).join("")
-          : deckMode && mobileDeckState.complete
-            ? mobileDeckCompleteHTML(arr.length)
-            : `<div class="empty"><b>${esc(tr("noStrings"))}</b>${rows.length ? esc(tr("tryFilter")) : esc(tr("noSourceLoaded"))}</div>`;
+        const chinaOnlyEmpty = currentView === "chinaOnly" && !queues.chinaOnly.length;
+        const numberedRows = currentView === "deleted" ? deletedRows : reviewRows;
+        if (chunk.length)
+          $("list").innerHTML = chunk.map((row) => cardHTML(row, numberedRows)).join("");
+        else if (chinaOnlyEmpty) $("list").innerHTML = "";
+        else if (tolgee && !numberedRows.length && currentView !== "deleted")
+          $("list").innerHTML = `<div class="empty"><b>${esc(tr("noReviewKeys"))}</b></div>`;
+        else if (deckMode && mobileDeckState.complete)
+          $("list").innerHTML = mobileDeckCompleteHTML(arr.length);
+        else
+          $("list").innerHTML = `<div class="empty"><b>${esc(tr("noStrings"))}</b>${rows.length ? esc(tr("tryFilter")) : esc(tr("noSourceLoaded"))}</div>`;
         preloadScreenshotsForRows(chunk);
         if (deckMode && chunk.length) decorateMobileDeckCard();
         document.title =
@@ -4013,7 +4064,7 @@
         return `<div class="icu-card-preview-note"><span>${esc(view.note)}</span><div class="icu-card-preview-values">${controls}</div></div>`;
       }
 
-      function cardHTML(r) {
+      function cardHTML(r, numberedRows) {
         const s = statusOf(r),
           baseName = languageLabel(languageConfig.baseCode),
           targetName = languageLabel(languageConfig.targetCode),
@@ -4154,6 +4205,10 @@
               ? zhUI
                 ? "将导出人工编辑的译文。"
                 : "Your edited translation will be exported."
+              : !hasProposal(r)
+                ? s === "rejected"
+                  ? zhUI ? "已审核，保留现有译文。" : "Reviewed. The existing translation will be kept."
+                  : zhUI ? "没有提案。请保留现有译文或手动编辑。" : "No proposal. Keep the existing translation or edit it."
               : s === "rejected"
                 ? typeof r.finalEnglish === "string" &&
                   r.finalEnglish !== r.english
@@ -4171,14 +4226,13 @@
                     ? "无更改提案；可接受并标记为已审核，或编辑译文。"
                     : "No translation change was proposed. Accept it as reviewed or edit the translation.";
         let actions = "";
-        if (unchangedProposal) {
-          if (s === "unchanged")
-            actions = `<button class="small good" data-act="acceptUnchanged" data-key="${esc(rowIdentity(r))}">${tr("acceptUnchanged")}</button>`;
-          else if (["accepted", "edited"].includes(s))
-            actions = `<button class="small" data-act="undo" data-key="${esc(rowIdentity(r))}">${tr("undo")}</button>`;
-        } else if (differs(r) && s === "pending")
+        if (s === "unchanged")
+          actions = `<button class="small good" data-act="acceptUnchanged" data-key="${esc(rowIdentity(r))}">${tr("acceptUnchanged")}</button>`;
+        else if (differs(r) && s === "pending")
           actions = `<button class="small good" data-act="accept" data-key="${esc(rowIdentity(r))}">${tr("accept")}</button><button class="small" data-act="reject" data-key="${esc(rowIdentity(r))}">${tr("rejectBtn")}</button>`;
-        else if (differs(r) && ["accepted", "rejected", "edited"].includes(s))
+        else if (!hasProposal(r) && s === "pending")
+          actions = `<button class="small good" data-act="reject" data-key="${esc(rowIdentity(r))}">${tr("keepExisting")}</button>`;
+        else if (["accepted", "rejected", "edited"].includes(s))
           actions = `<button class="small" data-act="undo" data-key="${esc(rowIdentity(r))}">${tr("undo")}</button>`;
          actions += `<button class="small ${r.unable_to_translate ? "bad" : ""}" data-act="toggleUntranslatable" data-key="${esc(rowIdentity(r))}">${r.unable_to_translate ? tr("flagged") : tr("unableFlag")}</button>`;
         if (deletedAfterUpdate) actions = "";
@@ -4202,7 +4256,7 @@
 
 key_id: ${esc(r.key_id ?? "null")}
 namespace: ${esc(r.namespace ?? "null")}
-translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div class="cardfoot"><span class="finalnote">${r.placeholderMismatch ? "Placeholder/tag mismatch flagged. " : ""}${r.clarification_needed ? "Human clarification requested. " : ""}${r.unable_to_translate ? "ChatGPT could not reliably translate this entry. " : ""}Key ${r.originalIndex + 1} of ${rows.length}</span><div class="actions">${actions}</div></div></article>`;
+translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div class="cardfoot"><span class="finalnote">${r.placeholderMismatch ? "Placeholder/tag mismatch flagged. " : ""}${r.clarification_needed ? "Human clarification requested. " : ""}${r.unable_to_translate ? "ChatGPT could not reliably translate this entry. " : ""}Key ${numberedRows.indexOf(r) + 1} of ${numberedRows.length}</span><div class="actions">${actions}</div></div></article>`;
       }
       function rowIdentity(r) {
         if (r.object_id != null && String(r.object_id).trim() !== "")
@@ -4430,8 +4484,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const find = $("replaceFind").value;
         const replacement = $("replaceWith").value;
         const scope = $("replaceScope").value;
+        const reviewRows = rows.filter(isReviewableRow);
         const icuSkippedRows = find
-          ? rows.filter((row) => {
+          ? reviewRows.filter((row) => {
               const proposalMatch =
                 hasProposal(row) && row.proposal.includes(find);
               const finalMatch =
@@ -4445,7 +4500,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             })
           : [];
         const proposalMatchingRows = find
-          ? rows.filter(
+          ? reviewRows.filter(
               (row) =>
                 hasProposal(row) &&
                 row.proposal.includes(find) &&
@@ -4454,7 +4509,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           : [];
         const finalMatchingRows =
           find && scope === "all"
-            ? rows.filter(
+            ? reviewRows.filter(
                 (row) =>
                   ["accepted", "edited", "rejected"].includes(
                     statusOf(row),
@@ -4673,6 +4728,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         r.clarification_needed = false;
         r.attentionAt = null;
       }
+      function recordReviewDecision(r, action, { timestamp = new Date().toISOString(), icuCheck } = {}) {
+        clearAttentionState(r);
+        r.decision = action === "reject" ? "rejected" : "accepted";
+        r.decisionAt = timestamp;
+        r.finalEnglish = action === "accept" ? r.proposal
+          : action === "acceptExisting" ? r.english : undefined;
+        r.pluralModeRequest = null;
+        r.editedFrom = null;
+        r.editedText = null;
+        markReviewed(r);
+        if (action === "accept") checkPlaceholders(r, icuCheck);
+      }
       function decisionSnapshot(r) {
         return {
           decision: r.decision,
@@ -4685,6 +4752,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           clarification_needed: r.clarification_needed,
           attentionAt: r.attentionAt,
           proposal: r.proposal,
+          placeholderMismatch: r.placeholderMismatch,
+          icuProposal: r.icuProposal,
+          icuProposalError: r.icuProposalError,
           editedFrom: r.editedFrom,
           editedText: r.editedText,
           doubleChecked: r.doubleChecked === true,
@@ -4698,6 +4768,108 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         render();
         persist();
       }
+      function renderChinaOnlyPanel(tagged, undecided) {
+        const zh = languageConfig.toolLanguage === "zh";
+        const count = undecided.length;
+        const flagged = tagged.filter(hasAttentionState).length;
+        const missing = undecided.filter((r) => !hasProposal(r)).length;
+        let summary = zh
+          ? `所有分段共 ${count} 条待审核。全部忽略将保留现有译文并移至“已拒绝”。全部应用将采用可用的 ChatGPT 提案并移至“已接受 / 已编辑”。`
+          : `${count} awaiting review across all parts. Ignore all keeps current translations and moves the keys to Rejected. Apply all uses available ChatGPT suggestions and moves the keys to Accepted / edited.`;
+        if (!tagged.length) summary = zh
+          ? "没有可审核的“仅限中国”键。"
+          : "No China Only keys in this project are available to review.";
+        else if (!count) summary = flagged ? "" : zh
+          ? `已完成所有 ${tagged.length} 条“仅限中国”键的审核。`
+          : "All China Only keys have been reviewed.";
+        if (missing) summary += zh
+          ? ` 其中 ${missing} 条没有提案，应用时保留现有译文。`
+          : ` Keys without a suggestion (${missing}) keep their current translation either way.`;
+        if (flagged) summary += zh
+          ? ` 另有 ${flagged} 条已标记，请在“${tr("attentionGroup")}”中单独审核。`
+          : ` Review flagged keys separately under Attention (${flagged}).`;
+        $("chinaOnlyPanel").classList.toggle("is-empty", !count);
+        $("chinaOnlySummary").textContent = summary.trim();
+        $("ignoreChinaOnly").disabled = !count;
+        $("applyChinaOnly").disabled = !count;
+      }
+      function reviewChinaOnly(apply) {
+        if (doubleCheckMode || currentView !== "chinaOnly" || !tolgee) return;
+        // Recheck the tag and access on the actual workspace. Search, paging and
+        // the 500-key part selector only affect what is displayed.
+        const candidates = rows.filter(isChinaOnlyRow).filter(awaitingChinaOnlyDecision);
+        const zh = languageConfig.toolLanguage === "zh";
+        const changes = [];
+        let invalid = 0, warnings = 0, missing = 0;
+        for (const row of candidates) {
+          let action = "reject";
+          if (apply) {
+            if (!hasProposal(row)) {
+              action = "acceptExisting";
+              missing++;
+            } else {
+              action = isUnchangedProposal(row) ? "acceptUnchanged" : "accept";
+            }
+          }
+          const icuCheck = action === "accept" ? validateIcuTranslation(row, row.proposal) : null;
+          if (icuCheck) {
+            if (icuCheck.isIcu && !icuCheck.valid) {
+              invalid++;
+              continue;
+            }
+            if (row.proposalSourceMismatch || row.proposalExistingMismatch || checkPlaceholders({ ...row }, icuCheck))
+              warnings++;
+          }
+          changes.push({ row, action, icuCheck });
+        }
+        const count = changes.length;
+        const skipped = invalid
+          ? zh ? `\n${invalid} 条 ICU 提案无效，已跳过，请单独审核。`
+               : `\nSkipped ${invalid} invalid ICU proposals. Review them individually.`
+          : "";
+        if (!count) {
+          if (skipped) notify(skipped.trim(), 7000);
+          return;
+        }
+        const destination = tr(apply ? "accepted" : "rejected");
+        let message = apply
+          ? zh ? `应用可用的 ChatGPT 提案并将 ${count} 条“仅限中国”键移至“${destination}”？`
+               : `Apply available ChatGPT suggestions and move ${count} China Only keys to ${destination}?`
+          : zh ? `保留现有译文并将 ${count} 条“仅限中国”键移至“${destination}”？`
+               : `Keep current translations and move ${count} China Only keys to ${destination}?`;
+        if (missing) message += zh ? `\n${missing} 条没有提案，将保留现有译文。`
+                                   : `\nKeys without a suggestion (${missing}) will keep their current translation.`;
+        message += zh ? "\n包括所有分页、分段及被筛选隐藏的条目。"
+                      : "\nThis includes every page and part, even keys hidden by search or filters.";
+        if (warnings) message += zh ? `\n${warnings} 条提案有源文、译文或占位符不匹配的警告。`
+                                    : `\n${warnings} proposals have source, translation or placeholder warnings.`;
+        if (!confirm(message + skipped)) return;
+        const session = cloudSession;
+        const workspaceRows = rows;
+        const timestamp = new Date().toISOString();
+        for (const change of changes) {
+          change.before = decisionSnapshot(change.row);
+          recordReviewDecision(change.row, change.action, { timestamp, icuCheck: change.icuCheck });
+        }
+        render();
+        persist();
+        notify(
+          (zh ? `已将 ${count} 条“仅限中国”键移至“${destination}”。`
+              : `Moved ${count} China Only keys to ${destination}.`) + skipped,
+          10000,
+          () => {
+            if (session !== cloudSession || workspaceRows !== rows || doubleCheckMode) return;
+            for (const { row, before } of changes) {
+              if (row.decisionAt === timestamp && isChinaOnlyRow(row)) Object.assign(row, before);
+            }
+            render();
+            persist();
+            notify(zh ? "已撤销批量审核。" : "China Only review undone.");
+          },
+        );
+      }
+      $("ignoreChinaOnly").onclick = () => reviewChinaOnly(false);
+      $("applyChinaOnly").onclick = () => reviewChinaOnly(true);
       function renderContextProfileImage() {
         const row = findRow(activeContextProfileKey);
         const screenshotIndex =
@@ -4798,7 +4970,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
 
       async function act(key, action) {
         const r = findRow(key);
-        if (!r) return;
+        if (!r || isPendingDeletion(r)) return;
         if (action === "addReviewTag") {
           if (!isAdminUser()) return;
           const selected = String(
@@ -4828,6 +5000,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             );
             if (entry) entry.tags = clone(r.tags);
           });
+          if (isPendingDeletion(r)) syncProject();
           render();
           await persist();
           notify(
@@ -4925,16 +5098,13 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         } else if (action === "acceptUnchanged") {
           if (!isUnchangedProposal(r)) return;
           const before = decisionSnapshot(r);
-          clearAttentionState(r);
-          r.decision = "accepted";
-          r.decisionAt = new Date().toISOString();
-          r.finalEnglish = undefined;
-          r.pluralModeRequest = null;
-          markReviewed(r);
+          recordReviewDecision(r, action);
           notify(
-            languageConfig.toolLanguage === "zh"
-              ? "已接受原有译文，并移至“已检查的未更改提案”。"
-              : "Existing translation accepted and moved to Checked unchanged proposals.",
+            isChinaOnlyRow(r)
+              ? languageConfig.toolLanguage === "zh" ? "原译文已移至“已接受 / 已编辑”。" : "Existing translation moved to Accepted / edited."
+              : languageConfig.toolLanguage === "zh"
+                ? "已接受原有译文，并移至“已检查的未更改提案”。"
+                : "Existing translation accepted and moved to Checked unchanged proposals.",
             3000,
             async () => {
               restoreDecisionSnapshot(r, before);
@@ -4942,19 +5112,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             },
           );
         } else if (action === "accept") {
+          if (!hasProposal(r)) {
+            notify(tr("noProposal"));
+            return;
+          }
           const icuCheck = validateIcuTranslation(r, r.proposal);
           if (icuCheck.isIcu && !icuCheck.valid) {
             notify(`Cannot accept this ICU proposal: ${icuCheck.error}`, 7000);
             return;
           }
           const before = decisionSnapshot(r);
-          clearAttentionState(r);
-          r.decision = "accepted";
-          r.decisionAt = new Date().toISOString();
-          r.finalEnglish = r.proposal;
-          r.pluralModeRequest = null;
-          markReviewed(r);
-          checkPlaceholders(r);
+          recordReviewDecision(r, action, { icuCheck });
           notify(
             languageConfig.toolLanguage === "zh"
               ? "已接受提案，并移至“已接受 / 已编辑”。"
@@ -4967,14 +5135,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           );
         } else if (action === "reject") {
           const before = decisionSnapshot(r);
-          clearAttentionState(r);
-          r.decision = "rejected";
-          r.decisionAt = new Date().toISOString();
-          r.finalEnglish = undefined;
-          r.pluralModeRequest = null;
-          markReviewed(r);
+          recordReviewDecision(r, action);
           notify(
-            languageConfig.toolLanguage === "zh"
+            !hasProposal(r)
+              ? languageConfig.toolLanguage === "zh" ? "已保留现有译文。" : "Kept the existing translation."
+              : languageConfig.toolLanguage === "zh"
               ? "已拒绝提案，并移至“已拒绝”。"
               : "Proposal rejected and moved to Rejected.",
             3000,
@@ -4992,9 +5157,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           r.editedText = null;
           restoreOriginalTranslationState(r);
           notify(
-            languageConfig.toolLanguage === "zh"
-              ? "已撤销决定，条目已返回待审核列表。"
-              : "Decision undone; the entry returned to the pending queue.",
+            isChinaOnlyRow(r)
+              ? languageConfig.toolLanguage === "zh" ? "已撤销决定，请在“仅限中国”中继续审核。" : "Decision undone. Review this key in China Only."
+              : languageConfig.toolLanguage === "zh" ? "已撤销审核决定。" : "Review decision undone.",
           );
         } else if (
           ["edit", "editFinal", "editProposal", "editOriginal", "doubleCheckEdit"].includes(
@@ -5606,7 +5771,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       };
       $("saveEdit").onclick = async () => {
         const r = findRow(activeEditKey);
-        if (!r) return;
+        if (!r || !isReviewableRow(r)) return;
         const before = decisionSnapshot(r);
         const icuCheck = showPlaceholderWarning(r, $("editText").value);
         if (icuCheck.isIcu && !icuCheck.valid) {
@@ -6064,22 +6229,19 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       function finalTargetValue(row) {
         const status = statusOf(row);
-        const usesSelectedFinal =
-          ["accepted", "edited"].includes(status) ||
-          (status === "rejected" && typeof row.finalEnglish === "string");
-          const selected = usesSelectedFinal ? finalEnglish(row) : row.english;
-        return String(
-          protectRtlIcuBidi(
-              selected ?? "",
-            languageConfig.targetCode,
-          ),
-        );
+        const selected = finalEnglish(row);
+        // Keep an existing China Only translation byte-for-byte, including
+        // any original direction markers, regardless of who exports it.
+        if ((status === "accepted" || status === "rejected") &&
+            selected === row.english && rowHasReviewTag(row, CHINA_ONLY_TAG))
+          return String(selected ?? "");
+        return protectRtlIcuBidi(selected, languageConfig.targetCode);
       }
       function buildFinalDocumentAndReport() {
         if (!tolgee || !Array.isArray(rows))
           throw Error("Import a Tolgee JSON file first.");
         const exportRows = rows.filter((row) => !isDeletedAfterUpdate(row));
-        const archivedDeletedRows = rows.filter(isDeletedAfterUpdate);
+        const archivedDeletedRows = rows.filter(isReviewArchiveRow);
         const finalDocument = clone(
           originalTolgeeJson || sourceDocumentFallback(tolgee),
         );
@@ -6136,6 +6298,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
               `Identity validation failed for original translation entry ${index + 1}.`,
             );
           usedRows.add(row);
+          // The original entry is already in place. Do not rewrite its target,
+          // state, tags or plural metadata, even if an older review edited it.
+          if (isPendingDeletion(row) || isPendingDeletion(entry)) return;
           const targetField = [
             row._targetField,
             ...languageFieldCandidates(languageConfig.targetCode, "target"),
@@ -6155,8 +6320,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           const reviewed = ["accepted", "rejected", "edited"].includes(status);
           const acceptedUnchanged =
             status === "accepted" &&
-            row.proposal === row.english &&
-            typeof row.finalEnglish !== "string";
+            ((row.proposal === row.english && typeof row.finalEnglish !== "string") ||
+              (!hasProposal(row) && row.finalEnglish === row.english));
           const targetChanged = finalTarget !== originalTarget;
           const icuCheck = validateIcuTranslation(row, finalTarget);
           if (targetChanged && icuCheck.isIcu && !icuCheck.valid)
@@ -6321,7 +6486,9 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           target_language: exactLanguageTag("target"),
           order_preserved: true,
           summary: {
-            total_keys: records.length,
+            // Package validation checks total_keys against translations.length.
+            total_keys: finalDocument.translations.length,
+            reviewable_keys: records.length,
             reviewed_keys: count((record) => record.reviewed),
             target_values_changed: count((record) => record.target_changed),
             proposals_accepted: count(
@@ -6404,9 +6571,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         sourceRows = rows,
         isDoubleCheck = doubleCheckMode,
       ) {
-        const reviewRows = (Array.isArray(sourceRows) ? sourceRows : []).filter(
-          (row) => !isDeletedAfterUpdate(row),
-        );
+        const reviewRows = (Array.isArray(sourceRows) ? sourceRows : []).filter(isReviewableRow);
         const needsClarification = reviewRows.filter(
           (row) =>
             row?.clarification_needed === true &&
@@ -6430,12 +6595,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           isUncheckedUnchangedProposal,
         );
         return {
-          pending: reviewRows.filter(
-            (row) =>
-              !hasAttentionState(row) &&
-              !isUncheckedUnchangedProposal(row) &&
-              !hasReviewDecision(row),
-          ),
+          pending: reviewRows.filter(isPendingReview),
           pendingChanged: reviewRows.filter(
             (row) =>
               !hasAttentionState(row) &&
@@ -6453,19 +6613,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const clarification = readiness.needsClarification.length;
         const unable = readiness.unableToTranslate.length;
         if (!pending && !unchecked && !clarification && !unable) return "";
-        const adminOnly = [
-          ...readiness.pending, ...readiness.uncheckedUnchanged,
-          ...readiness.needsClarification, ...readiness.unableToTranslate,
-        ].filter(rowHiddenForCurrentRole).length;
         const zh = languageConfig.toolLanguage === "zh";
-        const adminNote = adminOnly
+        const chinaOnly = [...readiness.pending, ...readiness.uncheckedUnchanged]
+          .filter(isChinaOnlyRow).length;
+        const chinaNote = chinaOnly
           ? zh
-            ? `\n其中 ${adminOnly} 条仅管理员可见，请联系管理员审核。`
-            : `\nOf these, ${adminOnly} require an admin to review them.`
+            ? `\n其中 ${chinaOnly} 条带有“仅限中国”标签。`
+            : `\nThese totals include ${chinaOnly} keys tagged China Only.`
           : "";
         if (zh)
-          return `无法导出最终文件。\n\n整个项目的以下四项必须全部为 0：\n待处理：${pending}\n未检查的未更改提案：${unchecked}\n需要人工澄清：${clarification}\n无法翻译：${unable}${adminNote}`;
-        return `Cannot export the final file.\n\nAll four counts must be 0 across the entire project:\nPending: ${pending}\nUnchecked unchanged proposals: ${unchecked}\nNeeds human clarification: ${clarification}\nUnable to translate: ${unable}${adminNote}`;
+          return `无法导出最终文件。\n\n整个项目的以下四项必须全部为 0：\n待处理：${pending}\n未检查的未更改提案：${unchecked}\n需要人工澄清：${clarification}\n无法翻译：${unable}${chinaNote}`;
+        return `Cannot export the final file.\n\nAll four counts must be 0 across the entire project:\nPending: ${pending}\nUnchecked unchanged proposals: ${unchecked}\nNeeds human clarification: ${clarification}\nUnable to translate: ${unable}${chinaNote}`;
       }
       function buildFinalTransferSnapshot(readiness) {
         const payload = workspaceSnapshot({ backup: true });
@@ -6480,8 +6638,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         payload.final_transfer_note =
           "Final-ready review handoff. Use Generate final package to create the final reviewed JSON and review report.";
         payload.final_transfer_summary = {
-          total_entries: rows.filter((row) => !isDeletedAfterUpdate(row)).length,
-          archived_deleted_after_update: rows.filter(isDeletedAfterUpdate).length,
+          total_entries: rows.filter(isReviewableRow).length,
+          archived_deleted_after_update: rows.filter(isReviewArchiveRow).length,
           pending: readiness.pending.length,
           pending_changed_proposals: readiness.pendingChanged.length,
           needs_human_clarification: readiness.needsClarification.length,
@@ -6545,7 +6703,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             "The final file is missing the original Tolgee JSON structure.",
           );
         const readiness = finalTransferReadiness(
-          data.rows,
+          workspaceRowsWithTags(data),
           data.workflowMode === "double_check",
         );
         if (
@@ -6569,7 +6727,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           )
             throw Error("This cloud project does not contain a complete review workspace.");
           const readiness = finalTransferReadiness(
-            data.rows,
+            workspaceRowsWithTags(data),
             data.workflowMode === "double_check",
           );
           if (
@@ -6589,7 +6747,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         try {
           tolgee = clone(data.tolgee);
           originalTolgeeJson = clone(data.originalTolgeeJson);
-          rows = rowsWithoutScreenshotImages(data.rows).map(
+          rows = rowsWithoutScreenshotImages(workspaceRowsWithTags(data)).map(
             normalizePersistedRow,
           );
           languageConfig = {
@@ -6672,7 +6830,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         originalTolgeeJson = data.originalTolgeeJson
           ? clone(data.originalTolgeeJson)
           : sourceDocumentFallback(data.tolgee);
-        rows = rowsWithoutScreenshotImages(data.rows).map(normalizePersistedRow);
+        rows = rowsWithoutScreenshotImages(workspaceRowsWithTags(data)).map(normalizePersistedRow);
         languageConfig = {
           ...languageConfig,
           ...(data.languageConfig || tolgee.review_config || {}),
@@ -6785,8 +6943,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       function syncProject() {
         let p = tolgee?.project || {};
         const zh = languageConfig.toolLanguage === "zh";
-        const activeCount = rows.filter((row) => !isDeletedAfterUpdate(row)).length;
-        const archivedCount = rows.length - activeCount;
+        const activeCount = rows.filter(isReviewableRow).length;
+        const archivedCount = rows.filter(isReviewArchiveRow).length;
         $("projectTitle").textContent = p.name
           ? `${p.name} · ${zh ? "翻译审核" : "Translation review"}`
           : zh
@@ -6794,7 +6952,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             : "Translation review workspace";
         $("notice").textContent = zh
           ? `Tolgee 项目：${p.name || "未知"}（ID ${p.id ?? "—"}）。已加载 ${activeCount} 个活动键${archivedCount ? `；保留 ${archivedCount} 个更新后已删除键的审核历史` : ""}。源语言：${languageLabel(languageConfig.baseCode)}；目标语言：${languageLabel(languageConfig.targetCode)}。`
-          : `Tolgee project: ${p.name || "Unknown"} (ID ${p.id ?? "—"}). ${activeCount} active keys loaded${archivedCount ? `; review history retained for ${archivedCount} keys deleted after update` : ""}. Source: ${languageLabel(languageConfig.baseCode)}; target: ${languageLabel(languageConfig.targetCode)}. Existing translation state is retained as metadata.`;
+          : `Tolgee project: ${p.name || "Unknown"} (ID ${p.id ?? "—"}). ${activeCount} ${activeCount === 1 ? "key" : "keys"} for review.${archivedCount ? ` Review history retained for ${archivedCount} deleted keys.` : ""} ${languageLabel(languageConfig.baseCode)} → ${languageLabel(languageConfig.targetCode)}. Existing translation state is retained as metadata.`;
       }
       function readFile(file) {
         return new Promise((resolve, reject) => {
@@ -6931,6 +7089,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         );
         mergeTagsIntoDocument(originalTolgeeJson, tagsByKeyId);
         mergeTagsIntoDocument(tolgee, tagsByKeyId);
+        syncProject();
         render();
         await persist();
         notify(
@@ -7141,7 +7300,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         return `fnv1a-${(hash >>> 0).toString(16).padStart(8, "0")}-${translations.length}`;
       }
       function validateLatestProjectUpdateDocument(data) {
-        if (!data || !Array.isArray(data.translations) || !data.project)
+        if (!data || !Array.isArray(data.translations) || !data.translations.length || !data.project ||
+            data.export_metadata?.project_update_subset || data.project_update_manifest)
           throw Error("Choose a complete latest Tolgee JSON with project metadata and translations[].");
         const activeProjectId = String(tolgee?.project?.id ?? "").trim();
         const latestProjectId = String(data.project.id ?? "").trim();
@@ -7188,6 +7348,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         parsedLatest.forEach((latestRow, index) => {
           const keyId = String(latestRow.key_id);
           const existing = existingByKeyId.get(keyId);
+          const entry = latestData.translations[index];
+          if (existing && !Object.hasOwn(entry, "tags") && !Object.hasOwn(entry, "keyTags"))
+            latestRow.tags = normalizeKeyTags(existing.tags);
+          if (isPendingDeletion(latestRow)) return;
           if (!existing) {
             added.push({ keyId, index, latestRow });
             return;
@@ -7206,13 +7370,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             externalTargetChanged.push({ keyId, index, latestRow, existing });
         });
         const deleted = rows
-          .filter((row) => !latestByKeyId.has(String(row.key_id)))
+          .filter((row) => !isPendingDeletion(row) && !latestByKeyId.has(String(row.key_id)))
           .map((row) => ({ keyId: String(row.key_id), existing: row }));
         const requiresTranslation = [...added, ...sourceChanged].sort(
           (left, right) => left.index - right.index,
         );
         return {
           parsedLatest,
+          reviewCount: parsedLatest.filter(isReviewableRow).length,
           latestByKeyId,
           existingByKeyId,
           added,
@@ -7227,14 +7392,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       function projectUpdateSummaryText(analysis) {
         const unchanged = Math.max(
           0,
-          analysis.parsedLatest.length -
+          analysis.reviewCount -
             analysis.added.length -
             analysis.sourceChanged.length,
         );
         const zh = languageConfig.toolLanguage === "zh";
         return zh
-          ? `最新活动键：${analysis.parsedLatest.length}\n保持现有审核进度：${unchanged}\n新增键：${analysis.added.length}\n源文本已更改：${analysis.sourceChanged.length}\n重命名/移动：${analysis.renamed.length}\n外部目标译文已更改：${analysis.externalTargetChanged.length}\n更新后已删除（保留审核历史）：${analysis.deleted.length}\n需要 ChatGPT 提案：${analysis.requiresTranslation.length}`
-          : `Latest active keys: ${analysis.parsedLatest.length}\nExisting review progress preserved: ${unchanged}\nNew keys: ${analysis.added.length}\nSource text changed: ${analysis.sourceChanged.length}\nRenamed or moved: ${analysis.renamed.length}\nExternal target changes: ${analysis.externalTargetChanged.length}\nDeleted after update (review history preserved): ${analysis.deleted.length}\nEntries requiring ChatGPT proposals: ${analysis.requiresTranslation.length}`;
+          ? `最新审核键：${analysis.reviewCount}\n保持现有审核进度：${unchanged}\n新增键：${analysis.added.length}\n源文本已更改：${analysis.sourceChanged.length}\n重命名/移动：${analysis.renamed.length}\n外部目标译文已更改：${analysis.externalTargetChanged.length}\n更新后已删除（保留审核历史）：${analysis.deleted.length}\n需要 ChatGPT 提案：${analysis.requiresTranslation.length}`
+          : `Keys for review: ${analysis.reviewCount}\nExisting review progress preserved: ${unchanged}\nNew keys: ${analysis.added.length}\nSource text changed: ${analysis.sourceChanged.length}\nRenamed or moved: ${analysis.renamed.length}\nExternal target changes: ${analysis.externalTargetChanged.length}\nDeleted after update (review history preserved): ${analysis.deleted.length}\nEntries requiring ChatGPT proposals: ${analysis.requiresTranslation.length}`;
       }
       function buildProjectUpdateTranslationInput(latestData, analysis) {
         const input = clone(latestData);
@@ -7248,8 +7413,8 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           project_id: String(latestData.project.id),
           branch: "main",
           latest_project_fingerprint: analysis.fingerprint,
-          previous_workspace_entries: rows.length,
-          latest_active_entries: analysis.parsedLatest.length,
+          previous_workspace_entries: rows.filter(isReviewableRow).length,
+          latest_active_entries: analysis.reviewCount,
           added_key_ids: analysis.added.map((item) => item.keyId),
           source_changed_key_ids: analysis.sourceChanged.map((item) => item.keyId),
           deleted_key_ids: analysis.deleted.map((item) => item.keyId),
@@ -7269,12 +7434,10 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         };
         return input;
       }
-      function updateRowWithLatestMetadata(row, latestRow, latestEntry, fullIndex) {
-        const sourceHasTags =
-          Object.prototype.hasOwnProperty.call(latestEntry, "tags") ||
-          Object.prototype.hasOwnProperty.call(latestEntry, "keyTags");
-        const updated = {
+      function updateRowWithLatestMetadata(row, latestRow, fullIndex) {
+        return {
           ...row,
+          tags: clone(latestRow.tags),
           key: latestRow.key,
           object_id: latestRow.object_id,
           key_id: latestRow.key_id,
@@ -7292,9 +7455,6 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           _deletedAfterUpdate: false,
           deletedAfterUpdateAt: null,
         };
-        if (sourceHasTags) updated.tags = clone(latestRow.tags || []);
-        else updated.tags = normalizeKeyTags(row.tags);
-        return updated;
       }
       async function prepareProjectUpdate(latestData) {
         if (!tolgee || !rows.length)
@@ -7303,8 +7463,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const summary = projectUpdateSummaryText(analysis);
         $("projectUpdateSummary").textContent = summary;
         $("projectUpdateSummary").hidden = false;
-        if (!analysis.requiresTranslation.length)
-          throw Error("No new or source-changed entries require ChatGPT translation.");
+        if (!analysis.requiresTranslation.length) {
+          $("projectUpdateSummary").textContent += languageConfig.toolLanguage === "zh"
+            ? "\n无需翻译提案，可直接应用更新。"
+            : "\nNo proposals are needed. You can apply this update directly.";
+          return analysis;
+        }
         const input = buildProjectUpdateTranslationInput(latestData, analysis);
         const filename = safeProjectFilename(
           latestData.project,
@@ -7317,29 +7481,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         );
         return analysis;
       }
-      async function applyProjectUpdate(latestData, proposalWorkspace) {
-        if (!tolgee || !rows.length)
-          throw Error("Open the existing review project before applying an update.");
-        if (cloudClient && cloudUser && cloudWorkspaceId) {
-          const currentCloud = await cloudClient
-            .from("review_workspaces")
-            .select("id,sync_version")
-            .eq("id", cloudWorkspaceId)
-            .maybeSingle();
-          if (currentCloud.error) throw currentCloud.error;
-          if (
-            currentCloud.data &&
-            String(currentCloud.data.sync_version ?? "") !==
-              String(cloudWorkspaceVersion ?? "")
-          )
-            throw Error(
-              "The cloud project changed after it was opened. Reopen it from the dashboard before applying the update so newer reviewer progress is not overwritten.",
-            );
-        }
+      function projectUpdateProposals(analysis, proposalWorkspace) {
+        if (!analysis.requiresTranslation.length && !proposalWorkspace) return new Map();
         if (proposalWorkspace?.proposal_package_schema_version !== 1)
           throw Error("Choose the combined proposal workspace returned by the translation prompt.");
         validateProposalWorkspace(proposalWorkspace);
-        const analysis = analyzeProjectUpdate(latestData);
         const manifest =
           proposalWorkspace.originalTolgeeJson?.project_update_manifest ||
           proposalWorkspace.tolgee?.project_update_manifest;
@@ -7373,7 +7519,30 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           expectedIds.some((keyId) => !proposalByKeyId.has(keyId))
         )
           throw Error("The translated update is incomplete or contains unexpected entries.");
+        return proposalByKeyId;
+      }
 
+      async function applyProjectUpdate(latestData, proposalWorkspace) {
+        if (!tolgee || !rows.length)
+          throw Error("Open the existing review project before applying an update.");
+        if (cloudClient && cloudUser && cloudWorkspaceId) {
+          const currentCloud = await cloudClient
+            .from("review_workspaces")
+            .select("id,sync_version")
+            .eq("id", cloudWorkspaceId)
+            .maybeSingle();
+          if (currentCloud.error) throw currentCloud.error;
+          if (
+            currentCloud.data &&
+            String(currentCloud.data.sync_version ?? "") !==
+              String(cloudWorkspaceVersion ?? "")
+          )
+            throw Error(
+              "The cloud project changed after it was opened. Reopen it from the dashboard before applying the update so newer reviewer progress is not overwritten.",
+            );
+        }
+        const analysis = analyzeProjectUpdate(latestData);
+        const proposalByKeyId = projectUpdateProposals(analysis, proposalWorkspace);
         const summary = projectUpdateSummaryText(analysis);
         $("projectUpdateSummary").textContent = summary;
         $("projectUpdateSummary").hidden = false;
@@ -7399,9 +7568,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const activeRows = analysis.parsedLatest.map((latestRow, index) => {
           const keyId = String(latestRow.key_id);
           const existing = analysis.existingByKeyId.get(keyId);
-          const latestEntry = latestData.translations[index];
           let nextRow;
-          if (!existing || sourceChangedIds.has(keyId)) {
+          if (isPendingDeletion(latestRow) &&
+              (!existing || String(existing.chinese ?? "") !== latestRow.chinese)) {
+            // Keep the complete latest source even when no proposal was requested.
+            nextRow = latestRow;
+          } else if (!existing || sourceChangedIds.has(keyId)) {
             nextRow = proposalByKeyId.get(keyId);
             if (!nextRow)
               throw Error(`No translated proposal was supplied for key_id ${keyId}.`);
@@ -7420,7 +7592,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             }
           }
           return normalizePersistedRow(
-            updateRowWithLatestMetadata(nextRow, latestRow, latestEntry, index),
+            updateRowWithLatestMetadata(nextRow, latestRow, index),
           );
         });
         const activeIds = new Set(activeRows.map((row) => String(row.key_id)));
@@ -7437,7 +7609,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         tolgee = clone(latestData);
         tolgee.review_config = clone(languageConfig);
         rows = [...activeRows, ...archivedDeletedRows].map(normalizePersistedRow);
-        proposalCount = activeRows.filter(hasProposal).length;
+        proposalCount = activeRows.filter((row) => isReviewableRow(row) && hasProposal(row)).length;
         currentView = analysis.requiresTranslation.length ? "pending" : "all";
         page = 1;
         pageByView = { [currentView]: 1 };
@@ -7445,10 +7617,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         syncProject();
         render();
         await persist();
+        const archiveCount = archivedDeletedRows.filter(isReviewArchiveRow).length;
         notify(
           languageConfig.toolLanguage === "zh"
-            ? `项目已更新：${activeRows.length} 个活动键；${archivedDeletedRows.length} 个已删除键保留审核历史。`
-            : `Project updated: ${activeRows.length} active keys; review history preserved for ${archivedDeletedRows.length} deleted keys.`,
+            ? `项目已更新：${analysis.reviewCount} 个审核键，${archiveCount} 个已删除键保留审核历史。`
+            : `Project updated with ${analysis.reviewCount} keys for review. Review history was preserved for ${archiveCount} deleted keys.`,
           9000,
         );
         return { analysis, activeRows, archivedDeletedRows };
@@ -7471,14 +7644,14 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         $("importModal").classList.add("open");
       }
       function screenshotReferenceCount() {
-        return rows.reduce(
+        return rows.filter(isReviewableRow).reduce(
           (n, r) =>
             n + (Array.isArray(r.screenshots) ? r.screenshots.length : 0),
           0,
         );
       }
       function screenshotUrlCount() {
-        return rows.reduce(
+        return rows.filter(isReviewableRow).reduce(
           (count, row) =>
             count +
             (Array.isArray(row.screenshots)
@@ -7497,14 +7670,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       function refreshSetup() {
         const hasSource = !!tolgee;
+        const reviewCount = rows.filter(isReviewableRow).length;
         $("setupBaseLanguage").disabled = hasSource;
         $("setupTargetLanguage").disabled = hasSource;
         const nshots = screenshotReferenceCount();
         const screenshotUrls = screenshotUrlCount();
         $("setupJsonStatus").textContent = hasSource
           ? languageConfig.toolLanguage === "zh"
-            ? `已从 ${tolgee.project?.name || "项目"}（ID ${tolgee.project?.id ?? "—"}）导入 ${rows.length} 个键。`
-            : `Imported ${rows.length} keys from ${tolgee.project?.name || "project"} (ID ${tolgee.project?.id ?? "—"}).`
+            ? `已从 ${tolgee.project?.name || "项目"}（ID ${tolgee.project?.id ?? "—"}）导入 ${reviewCount} 个审核键。`
+            : `Loaded ${reviewCount} keys for review from ${tolgee.project?.name || "project"} (ID ${tolgee.project?.id ?? "—"}).`
           : languageConfig.toolLanguage === "zh"
             ? "尚未打开审核工作区。"
             : "No review workspace opened yet.";
@@ -7659,7 +7833,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         setupScreenshotsHandled = true;
         refreshSetup();
         $("setupJsonStatus").textContent =
-          `${action}: ${rows.length} ${zh ? "条目，项目" : "entries from"} ${tolgee.project?.name || (zh ? "项目" : "project")} (ID ${tolgee.project?.id ?? "—"}).`;
+          `${action}: ${rows.filter(isReviewableRow).length} ${zh ? "条目，项目" : "entries from"} ${tolgee.project?.name || (zh ? "项目" : "project")} (ID ${tolgee.project?.id ?? "—"}).`;
         $("setupJsonStatus").className = "setup-status ok";
         $("setupScreenshotStatus").textContent = screenshotUrlCount()
           ? languageConfig.toolLanguage === "zh"
@@ -7714,7 +7888,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         }
       });
       function validateDoubleCheckBackup(data) {
-        return finalTransferReadiness(data?.rows || [], false);
+        return finalTransferReadiness(workspaceRowsWithTags(data), false);
       }
       $("restoreBackupFile").addEventListener("change", () => {
         $("continueRestoreBackup").disabled =
@@ -7803,10 +7977,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             refreshSetup();
             render();
             await persist();
+            const reviewCount = rows.filter(isReviewableRow).length;
             notify(
               languageConfig.toolLanguage === "zh"
-                ? `双重复核已开始：${rows.length} 条字符串已加载。`
-                : `Double-check started with ${rows.length} strings loaded.`,
+                ? `双重复核已开始：${reviewCount} 条字符串已加载。`
+                : `Double-check started with ${reviewCount} strings loaded.`,
               5000,
             );
           } else if (restoreModalContext === "setup")
@@ -8390,6 +8565,12 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const progressHue = Math.round((percent / 100) * 120);
         const progressColor = `hsl(${progressHue} 72% 42%)`;
         const ready = record.ready_for_export === true;
+        const pushed = record.pushed_to_tolgee === true;
+        const status = pushed
+          ? tr("pushedToTolgee")
+          : record.total_entries === 0
+            ? tr("noReviewKeys")
+            : ready ? tr("readyForExport") : tr("notReadyForExport");
         const owner = ownerLabel
           ? `<div class="cloud-project-meta">${esc(tr("uploadedBy"))}: ${esc(ownerLabel)}</div>`
           : "";
@@ -8404,18 +8585,18 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const reuploadButton = adminControls
           ? `<button class="utility" data-cloud-reupload="${esc(record.id)}">${esc(tr("reupload"))}</button>`
           : "";
-        const packageButton = adminControls && ready
+        const packageButton = adminControls && (ready || record.total_entries === 0)
           ? `<button class="utility" data-cloud-package="${esc(record.id)}">${esc(tr("generateFinalPackage"))}</button>`
           : "";
         const projectTools = canOpen
           ? `<details class="cloud-project-tools"><summary>${esc(tr("projectTools"))}</summary><div class="cloud-project-tools-menu"><button class="utility" data-cloud-update="${esc(record.id)}">${esc(tr("updateProjectShort"))}</button><button class="utility" data-cloud-metadata="${esc(record.id)}">${esc(tr("refreshProjectMetadata"))}</button></div></details>`
           : "";
-        const pushedTitle = record.pushed_to_tolgee
+        const pushedTitle = pushed
           ? tr("clearPushedToTolgee")
           : tr("markPushedToTolgee");
         const pushedButton = adminControls
-          ? `<button type="button" class="cloud-pushed-toggle${record.pushed_to_tolgee ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${record.pushed_to_tolgee ? "true" : "false"}" title="${esc(pushedTitle)}" aria-label="${esc(pushedTitle)}">✓</button>`
-          : record.pushed_to_tolgee === true
+          ? `<button type="button" class="cloud-pushed-toggle${pushed ? " is-pushed" : ""}" data-cloud-pushed="${esc(record.id)}" aria-pressed="${pushed}" title="${esc(pushedTitle)}" aria-label="${esc(pushedTitle)}">✓</button>`
+          : pushed
             ? `<span class="cloud-pushed-toggle is-pushed is-readonly" title="${esc(tr("pushedToTolgee"))}" aria-label="${esc(tr("pushedToTolgee"))}">✓</span>`
             : "";
         return `<article class="cloud-project-card">
@@ -8426,10 +8607,27 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
             <div class="cloud-project-meta">${esc(tr("projectLabel"))} ${esc(record.project_id)} · ${esc(record.base_language_tag || "?")} → ${esc(record.target_language_tag || "?")} · ${esc(record.workflow_mode === "double_check" ? tr("doubleCheckLabel") : tr("reviewLabel"))}</div>
             <div class="cloud-project-progress">${percent.toFixed(1)}% ${esc(tr("completeLabel"))} · ${record.completed_entries}/${record.total_entries} ${esc(tr("completedLabel"))} · ${record.pending_entries} ${esc(tr("pendingLabel"))} · ${record.unable_to_translate_entries} ${esc(tr("unableLabel"))} · ${record.unchecked_unchanged_entries} ${esc(tr("uncheckedUnchangedLabel"))}</div>
             <div class="cloud-progress-track" role="progressbar" aria-label="${esc(tr("overallProgress"))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent.toFixed(1)}"><span style="width:${percent}%;background:${progressColor}"></span></div>
-            <div class="cloud-project-meta">${esc(tr("updatedLabel"))} ${esc(formatCloudDate(record.updated_at))} · <span class="${ready ? "cloud-ready" : "cloud-not-ready"}">${esc(ready ? tr("readyForExport") : tr("notReadyForExport"))}</span></div>
+            <div class="cloud-project-meta">${esc(tr("updatedLabel"))} ${esc(formatCloudDate(record.updated_at))} · <span class="${pushed || ready ? "cloud-ready" : "cloud-not-ready"}">${esc(status)}</span></div>
           </div>
           <div class="cloud-project-actions">${openButton}${packageButton}${projectTools}${reuploadButton}${assignmentButton}</div>
         </article>`;
+      }
+      function cloudSummaryItem(count, label, singular = label) {
+        return `<span>${count} ${esc(tr(count === 1 ? singular : label))}</span>`;
+      }
+      function cloudProjectListing(records, showPushedId, renderCard) {
+        // The checkbox only affects cards. Counts reflect the language and reviewer filters.
+        const unpushed = records.filter((record) => record.pushed_to_tolgee !== true);
+        const ready = unpushed.filter((record) => record.ready_for_export === true).length;
+        const pushed = records.length - unpushed.length;
+        const visible = $(showPushedId).checked ? records : unpushed;
+        return {
+          statusCounts: cloudSummaryItem(ready, "readySummary") +
+            cloudSummaryItem(pushed, "pushedSummary"),
+          cards: visible.length
+            ? visible.map(renderCard).join("")
+            : `<div class="empty"><b>${esc(tr(records.length ? "allMatchingPushed" : "noMatchingProjects"))}</b></div>`,
+        };
       }
       function renderTeamCloudProjects() {
         const records = filteredCloudRecords(
@@ -8437,7 +8635,17 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           "cloudTargetFilter",
           "cloudReviewerFilter",
         );
-        const ready = records.filter((record) => record.ready_for_export).length;
+        const { statusCounts, cards } = cloudProjectListing(
+          records,
+          "cloudShowPushed",
+          (record) => cloudProjectCard(
+            record,
+            record.owner_is_current_user
+              ? tr("you")
+              : record.owner_display_name || tr("anotherReviewer"),
+            record.can_edit === true || cloudRole === "admin",
+          ),
+        );
         const completed = records.reduce(
           (sum, record) => sum + Number(record.completed_entries || 0),
           0,
@@ -8446,20 +8654,11 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           (sum, record) => sum + Number(record.total_entries || 0),
           0,
         );
-        $("cloudProjectsSummary").innerHTML = `<span>${records.length} ${esc(tr("projectsLabel"))}</span><span>${ready} ${esc(tr("readySummary"))}</span><span>${total ? Math.round((completed / total) * 100) : 0}% ${esc(tr("overallProgress"))}</span>`;
-        $("cloudProjectsList").innerHTML = records.length
-          ? records
-              .map((record) =>
-                cloudProjectCard(
-                  record,
-                  record.owner_is_current_user
-                    ? tr("you")
-                    : record.owner_display_name || tr("anotherReviewer"),
-                  record.can_edit === true || cloudRole === "admin",
-                ),
-              )
-              .join("")
-          : `<div class="empty"><b>${esc(tr("noMatchingProjects"))}</b></div>`;
+        $("cloudProjectsSummary").innerHTML =
+          cloudSummaryItem(records.length, "projectsLabel", "projectSummary") +
+          statusCounts +
+          `<span>${total ? Math.round((completed / total) * 100) : 0}% ${esc(tr("overallProgress"))}</span>`;
+        $("cloudProjectsList").innerHTML = cards;
       }
       function renderAdminCloudProjects() {
         const records = filteredCloudRecords(
@@ -8467,21 +8666,22 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           "cloudAdminTargetFilter",
           "cloudAdminReviewerFilter",
         );
-        $("cloudAdminList").innerHTML = records.length
-          ? records
-              .map((record) =>
-                cloudProjectCard(
-                  record,
-                  record.owner_display_name || record.user_id,
-                  true,
-                  true,
-                ),
-              )
-              .join("")
-          : `<div class="empty"><b>${esc(tr("noMatchingProjects"))}</b></div>`;
-        const ready = records.filter((record) => record.ready_for_export).length;
+        const { statusCounts, cards } = cloudProjectListing(
+          records,
+          "cloudAdminShowPushed",
+          (record) => cloudProjectCard(
+            record,
+            record.owner_display_name || record.user_id,
+            true,
+            true,
+          ),
+        );
         const reviewers = new Set(records.flatMap(cloudReviewerNames)).size;
-        $("cloudAdminSummary").innerHTML = `<span>${records.length} ${esc(tr("projectsLabel"))}</span><span>${reviewers} ${esc(tr("reviewersSummary"))}</span><span>${ready} ${esc(tr("readySummary"))}</span>`;
+        $("cloudAdminSummary").innerHTML =
+          cloudSummaryItem(records.length, "projectsLabel", "projectSummary") +
+          cloudSummaryItem(reviewers, "reviewersSummary", "reviewerSummary") +
+          statusCounts;
+        $("cloudAdminList").innerHTML = cards;
       }
       async function loadCloudProjects(adminView = false) {
         const list = adminView ? $("cloudAdminList") : $("cloudProjectsList");
@@ -8661,7 +8861,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           )
             return;
           const progress = workspaceProgressSummaryForRows(
-            backup.rows,
+            workspaceRowsWithTags(backup),
             identity.workflowMode === "double_check",
           );
           const replacementWorkspaceKey = `${identity.projectId}:${identity.baseTag || record.base_language_tag || "base"}:${identity.targetTag}:${identity.workflowMode}`;
@@ -8817,7 +9017,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
       }
       async function openCloudWorkspace(
         id,
-        { stayOnDashboard = false } = {},
+        { stayOnDashboard = false, button = null } = {},
       ) {
         if (!cloudClient || !cloudUser || !id) return false;
         if (
@@ -8829,14 +9029,22 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         )
           return false;
         setCloudStatus("Opening cloud project…", "syncing");
-        const button = document.querySelector(`[data-cloud-open="${id}"]`);
-        if (button) button.disabled = true;
+        // The same workspace can appear on both dashboards at once.
+        button ??= $(isAdminUser() ? "cloudAdminList" : "cloudProjectsList")
+          .querySelector(`[data-cloud-open="${id}"]`);
+        const progress = cloudTransferProgress(false, button);
+        if (button) {
+          button.disabled = true;
+          button.setAttribute("aria-busy", "true");
+          progress(0, 1);
+        }
         try {
           const session = cloudSession;
-          const { record, manifest, snapshot } = await readCloudWorkspace(id, {
-            progress: cloudTransferProgress(false, button),
-          });
+          const { record, manifest, snapshot } = await readCloudWorkspace(id, { progress });
           if (session !== cloudSession) return false;
+          await refreshExcludedKeyProgress(record, snapshot);
+          if (session !== cloudSession) return false;
+          if (!manifest && button) progress(1, 1);
           cloudHydrating = true;
           configureDoubleCheckMode(false);
           importBackup(snapshot);
@@ -8876,6 +9084,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         } finally {
           if (button) {
             button.disabled = false;
+            button.removeAttribute("aria-busy");
             button.textContent = tr("continueProject");
           }
         }
@@ -9028,18 +9237,20 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           }),
       );
       $("refreshCloudProjects").onclick = () => loadCloudProjects(false);
+      $("cloudShowPushed").onchange = renderTeamCloudProjects;
       $("cloudTargetFilter").onchange = renderTeamCloudProjects;
       $("cloudReviewerFilter").onchange = () => {
         teamReviewerFilterInitialized = true;
         renderTeamCloudProjects();
       };
       $("refreshCloudAdmin").onclick = () => loadCloudProjects(true);
+      $("cloudAdminShowPushed").onchange = renderAdminCloudProjects;
       $("cloudAdminTargetFilter").onchange = renderAdminCloudProjects;
       $("cloudAdminReviewerFilter").onchange = renderAdminCloudProjects;
       [$("cloudProjectsList"), $("cloudAdminList")].forEach((list) =>
         list.addEventListener("click", (event) => {
           const button = event.target.closest("[data-cloud-open]");
-          if (button) openCloudWorkspace(button.dataset.cloudOpen);
+          if (button) openCloudWorkspace(button.dataset.cloudOpen, { button });
           const updateButton = event.target.closest("[data-cloud-update]");
           if (updateButton)
             openCloudWorkspace(updateButton.dataset.cloudUpdate, {
@@ -9231,16 +9442,15 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
         const latestFile = $("projectUpdateLatestFile").files[0];
         const proposalFile = $("projectUpdateProposalFile").files[0];
         $("projectUpdateError").textContent = "";
-        if (!latestFile || !proposalFile) {
-          $("projectUpdateError").textContent =
-            "Choose both the latest full Tolgee JSON and the translated update proposal workspace.";
+        if (!latestFile) {
+          $("projectUpdateError").textContent = "Choose the latest full Tolgee JSON first.";
           return;
         }
         $("applyProjectUpdate").disabled = true;
         try {
           const result = await applyProjectUpdate(
             await readFile(latestFile),
-            await readFile(proposalFile),
+            proposalFile ? await readFile(proposalFile) : null,
           );
           if (result) closeProjectUpdateModal();
         } catch (error) {
@@ -9519,7 +9729,7 @@ translation_state_raw: ${esc(r.translation_state_raw || "")}</div></details><div
           $("setupTargetLanguage").value = languageConfig.targetCode;
           $("setupToolLanguage").value = languageConfig.toolLanguage;
           applyToolLanguage();
-          rows = rowsWithoutScreenshotImages(old.rows).map(normalizePersistedRow);
+          rows = rowsWithoutScreenshotImages(workspaceRowsWithTags(old)).map(normalizePersistedRow);
           currentView =
             old.currentView === "needs"
               ? "pending"
